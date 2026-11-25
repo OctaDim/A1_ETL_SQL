@@ -1,0 +1,2 @@
+INSERT INTO USAGE_FILE_HISTORY (FILE_ID, FILE_NAME, FILE_DATE)
+VALUES (:file_id, :file_name, :file_date)
