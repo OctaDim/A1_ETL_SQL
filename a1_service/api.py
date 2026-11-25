@@ -1,0 +1,164 @@
+"""HTTP API for the Oracle exercises and partner file ingestion."""
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from datetime import date, datetime, time, timedelta
+from tempfile import SpooledTemporaryFile
+from time import perf_counter_ns
+
+import oracledb
+from fastapi import FastAPI, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
+from starlette.responses import JSONResponse
+
+from a1_service.auth import load_credentials, partner_for
+from a1_service.calls import MINSK, validate_calls
+from a1_service.db import acquire, connection_pool, elapsed_ms, execute, select
+from a1_service.etl import error_type, event
+from a1_service.partner_queries import router as partner_router
+from a1_service.registry import register
+from a1_service.responses import envelope
+from a1_service.spool import Upload, upload_limit
+from oracle.init import sql
+
+TRAINING_MAX_BYTES = 1024 * 1024
+
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.credentials = load_credentials()
+    app.state.summary_slots = asyncio.Semaphore(2)
+    pool = await run_in_threadpool(connection_pool)
+    app.state.pool = pool
+    try:
+        yield
+    finally:
+        await run_in_threadpool(pool.close)
+
+
+app = FastAPI(title="Oracle 19c and partner ETL", version="1.0", lifespan=lifespan)
+app.include_router(partner_router)
+
+
+@app.middleware("http")
+async def safe_errors(request, call_next):
+    try:
+        return await call_next(request)
+    except Exception as error:
+        reason = error_type(error)
+        event(logging.ERROR, "api_operation_failed", error_code=reason)
+        unavailable = isinstance(error, oracledb.Error)
+        return JSONResponse(
+            {"detail": "Oracle operation failed" if unavailable else "Service operation failed"},
+            status_code=503 if unavailable else 500,
+        )
+
+
+@app.get("/health")
+def health(request: Request):
+    rows, elapsed = select(request.app.state.pool, "SELECT 1 AS ready FROM dual")
+    return envelope(rows[0], elapsed)
+
+
+@app.get("/api/v1/phones/best-installment")
+def best_installment(request: Request):
+    rows, elapsed = select(
+        request.app.state.pool, sql("report", "best_installment"),
+        country="C%", installment="Y", delivered_from=datetime(2024, 3, 16), minimum_colors=2,
+    )
+    return envelope(rows[0] if rows else None, elapsed)
+
+
+@app.get("/api/v1/usage/files/daily")
+def usage_daily(request: Request, report_date: date | None = None):
+    selected = report_date or (datetime.now(MINSK).date() - timedelta(days=1))
+    try:
+        start = datetime.combine(selected, time.min)
+        end = start + timedelta(days=1)
+    except OverflowError:
+        raise HTTPException(422, "Unsupported report date") from None
+    rows, elapsed = select(
+        request.app.state.pool, sql("report", "usage_daily"), day_start=start,
+        day_end=end, voice=1, sms=2, data=3,
+    )
+    return envelope(rows, elapsed)
+
+
+@app.get("/api/v1/tables/prefix-count")
+def prefix_count(request: Request):
+    with acquire(request.app.state.pool) as connection, connection.cursor() as cursor:
+        ds, ref, message = cursor.var(int), cursor.var(int), cursor.var(str, size=400)
+        started = perf_counter_ns()
+        execute(cursor, sql("report", "count_prefixes"), ds_count=ds, ref_count=ref, message=message)
+        ds_count, ref_count, text = ds.getvalue(), ref.getvalue(), message.getvalue()
+        elapsed = elapsed_ms(started)
+    return envelope(dict(ds=ds_count, ref=ref_count, total=ds_count + ref_count, message=text), elapsed)
+
+
+def body_bounds(request, maximum):
+    header = request.headers.get("content-length")
+    declared = int(header) if header is not None else None
+    if declared is not None and declared > maximum:
+        raise HTTPException(413, "Upload exceeds the size limit")
+    return maximum, declared
+
+
+def training_result(stream):
+    validated = validate_calls(stream)
+    return validated.summary(), validated.quality()
+
+
+@app.post("/api/v1/calls/summary")
+async def csv_summary(request: Request):
+    maximum, declared = body_bounds(request, min(TRAINING_MAX_BYTES, upload_limit()))
+    size = 0
+    with SpooledTemporaryFile(max_size=1024 * 1024) as stream:
+        try:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > maximum:
+                    raise HTTPException(413, "Upload exceeds the size limit")
+                await run_in_threadpool(stream.write, chunk)
+        except ClientDisconnect:
+            raise HTTPException(400, "Upload interrupted") from None
+        if declared is not None and size != declared:
+            raise HTTPException(400, "Upload interrupted")
+        stream.seek(0)
+        async with request.app.state.summary_slots:
+            summary, quality = await run_in_threadpool(training_result, stream)
+    if quality["rejected"] or quality["file_error"]:
+        event(logging.WARNING, "training_csv_rejected", **quality)
+    return envelope({"subscriber_summary": summary, "quality": quality})
+
+
+@app.post("/api/v1/partner/files", status_code=201, tags=["Partner ETL"])
+async def upload_file(request: Request):
+    partner = partner_for(request, "upload")
+    maximum, declared = body_bounds(request, upload_limit())
+    with Upload(partner, request.headers.get("x-filename", "upload")) as upload:
+        try:
+            async for chunk in request.stream():
+                if upload.size + len(chunk) > maximum:
+                    raise HTTPException(413, "Upload exceeds the size limit")
+                await run_in_threadpool(upload.write, chunk)
+        except ClientDisconnect:
+            complete = False
+        except HTTPException:
+            upload.discard()
+            raise
+        else:
+            complete = declared is None or declared == upload.size
+        metadata = await run_in_threadpool(upload.finish, complete=complete)
+
+    if not complete:
+        event(logging.WARNING, "upload_interrupted", file_id=metadata["file_id"], status="partial")
+    try:
+        elapsed = await run_in_threadpool(register, request.app.state.pool, metadata)
+    except oracledb.Error as error:
+        event(logging.ERROR, "file_registration_deferred", file_id=metadata["file_id"],
+              error_code=error_type(error))
+        return envelope({"file_id": metadata["file_id"], "state": "queued"}, status_code=202)
+    return envelope({"file_id": metadata["file_id"], "state": "pending", "upload_complete": complete},
+                    elapsed, status_code=201 if complete else 202)

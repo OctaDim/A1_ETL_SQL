@@ -102,7 +102,7 @@ def ensure_tables(connection, tables):
 
 def ensure_users(admin, credentials):
     with admin.cursor() as cursor:
-        for username, role in (("ETL_TEST", "owner"), ("ETL_API", "client")):
+        for username, role in (("ETL_TEST", "owner"), ("ETL_API", "client"), ("ETL_WORKER", "worker")):
             if not query(cursor, "provision", "user_exists", username=username):
                 password = credentials[role]
                 if not GENERATED_PASSWORD.fullmatch(password):
@@ -110,6 +110,24 @@ def ensure_users(admin, credentials):
                 statement = sql("provision", f"create_{role}")
                 cursor.execute(statement.replace("__GENERATED_PASSWORD__", password))
             cursor.execute(sql("provision", f"grant_{role}_session"))
+        cursor.execute(sql("provision", "owner_service_quota"))
+
+
+def install_service_schema(owner):
+    """Apply the versioned service objects on new and previously seeded stands."""
+    with owner.cursor() as cursor:
+        for statement in sql("service", "tables").split("\n/\n"):
+            try:
+                cursor.execute(statement)
+            except oracledb.Error as error:
+                if error_code(error) != "ORA-00955":
+                    raise
+        for procedure in ("count_prefixed_tables", "register_partner_file"):
+            cursor.execute(sql("service", procedure))
+        if query(cursor, "service", "check_procedures") != [(2,)]:
+            raise RuntimeError("Не все процедуры API скомпилировались")
+        for statement in sql("service", "grants").split("\n/\n"):
+            cursor.execute(statement)
 
 
 def prepare_wallet(folder, password):
@@ -245,6 +263,8 @@ def initialize(container, state, host, port, credentials, timeout):
                     cursor.execute(sql("provision", f"grant_client_{table}"))
             stage = "загрузка и сверка тестовых данных"
             load_seed(owner, fixture)
+            stage = "установка схемы партнёрского ETL и процедур API"
+            install_service_schema(owner)
 
         stage = "проверка доступа клиентской учётной записи"
         counts = {}

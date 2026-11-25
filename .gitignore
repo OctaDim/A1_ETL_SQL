@@ -5,3 +5,4 @@
 /.oracle-local/
 __pycache__/
 *.py[cod]
+/Записи о начислениях/

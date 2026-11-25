@@ -20,7 +20,7 @@ DEFAULT_STATE_DIR = ROOT / ".oracle-local" / "one-to-one"
 REPOSITORY = "container-registry.oracle.com/database/adb-free"
 IMAGE = f"{REPOSITORY}:latest"
 PIN_PATTERN = re.compile(rf"{re.escape(REPOSITORY)}@sha256:[0-9a-f]{{64}}")
-SECRET_NAMES = ("admin", "wallet", "owner", "client")
+SECRET_NAMES = ("admin", "wallet", "owner", "client", "worker")
 GENERATED_PASSWORD = re.compile(r"Aa1[A-Za-z0-9]{21}")
 
 
@@ -81,17 +81,22 @@ def read_or_create_credentials(state_dir):
             raise RuntimeError("Локальный файл учётных данных Oracle должен иметь права 0600")
         credentials = json.loads(path.read_text())
     else:
-        alphabet = string.ascii_letters + string.digits
-        credentials = {
-            name: "Aa1" + "".join(secrets.choice(alphabet) for _ in range(21))
-            for name in SECRET_NAMES
-        }
-        write_private(path, json.dumps(credentials) + "\n")
-    if not isinstance(credentials, dict) or set(credentials) != set(SECRET_NAMES) or any(
+        credentials = {}
+    expected = set(SECRET_NAMES)
+    old_profile = expected - {"worker"}
+    if not isinstance(credentials, dict) or (
+        path.exists() and set(credentials) not in (expected, old_profile)
+    ) or any(
         not isinstance(value, str) or not GENERATED_PASSWORD.fullmatch(value)
         for value in credentials.values()
     ):
         raise RuntimeError("Локальный файл учётных данных Oracle имеет неверный формат")
+    if set(credentials) != expected:
+        alphabet = string.ascii_letters + string.digits
+        for name in SECRET_NAMES:
+            if name not in credentials:
+                credentials[name] = "Aa1" + "".join(secrets.choice(alphabet) for _ in range(21))
+        write_private(path, json.dumps(credentials) + "\n")
     return credentials
 
 
