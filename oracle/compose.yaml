@@ -1,0 +1,21 @@
+services:
+  oracle:
+    image: ${A1_ORACLE_IMAGE:?Run scripts/oracle-up.sh}
+    platform: linux/amd64
+    network_mode: bridge
+    environment:
+      WORKLOAD_TYPE: ATP
+      ADMIN_PASSWORD: ${A1_ORACLE_ADMIN_PASSWORD:?Missing local admin password}
+      WALLET_PASSWORD: ${A1_ORACLE_WALLET_PASSWORD:?Missing local wallet password}
+    ports:
+      - "${A1_ORACLE_BIND_IP}:${A1_ORACLE_PORT}:1522"
+    cap_add:
+      - SYS_ADMIN
+    devices:
+      - /dev/fuse:/dev/fuse
+    shm_size: 4g
+    volumes:
+      - oracle-data:/u01/data
+
+volumes:
+  oracle-data:
