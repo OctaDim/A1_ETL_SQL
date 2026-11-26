@@ -15,6 +15,8 @@ AIRFLOW_KEYS = "airflow-keys.json"
 AIRFLOW_USER = "admin"
 API_FIELDS = ("partner_upload_token", "partner_read_token")
 KEY_FIELDS = ("airflow_api_secret", "airflow_jwt_secret", "airflow_fernet_key")
+DEMO_AIRFLOW_ROLES = {AIRFLOW_USER: "admin", "demo-viewer": "viewer", "bff-reader": "viewer",
+                      "bff-trigger": "user"}
 CREDENTIAL_FILES = {
     ORACLE_FILE: SECRET_NAMES,
     API_FILE: API_FIELDS,
@@ -63,10 +65,11 @@ def valid_value(filename, key, value):
     return isinstance(value, str) and bool(TOKEN.fullmatch(value))
 
 
-def read_credentials(directory, oracle_state):
+def read_credentials(directory, oracle_state, *, demo=False):
     credentials = {}
     errors = []
-    for filename, fields in CREDENTIAL_FILES.items():
+    files = {**CREDENTIAL_FILES, AIRFLOW_USERS: tuple(DEMO_AIRFLOW_ROLES)} if demo else CREDENTIAL_FILES
+    for filename, fields in files.items():
         path = directory / filename
         try:
             data = read_json(path)
@@ -87,7 +90,8 @@ def read_credentials(directory, oracle_state):
             errors.append(f"{path}: добавьте поля {', '.join(missing)}")
         if invalid:
             errors.append(f"{path}: исправьте формат полей {', '.join(invalid)}")
-        if data.keys() - set(fields):
+        allowed = {*fields, "partners"} if demo and filename == API_FILE else set(fields)
+        if data.keys() - allowed:
             errors.append(f"{path}: удалите неизвестные поля")
         credentials[filename] = data
     if errors:

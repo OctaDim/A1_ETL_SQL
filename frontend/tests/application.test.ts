@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import {
+  applicationOperation, buildCatalogue, prepareParameters, type ApiParameter,
+} from "../src/server/application.ts";
+import { createSession } from "../src/server/auth.ts";
+import type { User } from "../src/server/config.ts";
+import { HttpError } from "../src/server/http.ts";
+
+const location = mkdtempSync(join(tmpdir(), "a1-web-application-check-"));
+const configPath = join(location, "config.json");
+const partner: User = { login: "test-buyer", partnerId: "buyer-a", permissions: ["partner.read", "partner.upload"] };
+const syntheticHash = "scrypt:" + "0".repeat(32) + ":" + "0".repeat(128);
+
+writeFileSync(configPath, JSON.stringify({
+  users: [{ ...partner, passwordHash: syntheticHash }],
+  partners: {
+    "buyer-a": { readToken: "synthetic-read-buyer-a", uploadToken: "synthetic-upload-buyer-a" },
+    "buyer-b": { readToken: "synthetic-read-buyer-b" },
+  },
+  airflow: {
+    read: { username: "api-reader", password: "fixture-reader-password" },
+    trigger: { username: "api-trigger", password: "fixture-trigger-password" },
+  },
+}), { mode: 0o600 });
+
+const ORIGIN = "https://frontend.example";
+Object.assign(process.env, {
+  A1_FRONTEND_MODE: "remote",
+  A1_FRONTEND_ORIGIN: ORIGIN,
+  A1_FRONTEND_CONFIG: configPath,
+  A1_FRONTEND_STATE: location,
+  A1_API_BASE_URL: "https://upstream.example/api-base",
+  AIRFLOW_API_BASE_URL: "https://airflow.example",
+  AIRFLOW_UI_URL: "https://airflow.example",
+  AIRFLOW_DAG_URL: "https://airflow.example/dags/partner_charges",
+});
+
+after(() => rmSync(location, { recursive: true, force: true }));
+
+const listParameters: ApiParameter[] = [
+  { name: "from", in: "query", required: true, schema: { type: "string", format: "date" } },
+  { name: "to", in: "query", required: true, schema: { type: "string", format: "date" } },
+  { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 500 } },
+];
+const spec = { paths: {
+  "/health": { get: { responses: { "200": { description: "Success" } } } },
+  "/api/v1/usage/files/daily": { get: {} },
+  "/api/v1/calls/summary": { post: {} },
+  "/api/v1/partner/files": { get: { parameters: listParameters }, post: { responses: { "201": {} } } },
+  "/future": { get: {}, patch: {} },
+} };
+
+function request(body?: object | FormData, cookie = "") {
+  const headers = new Headers({ origin: ORIGIN, cookie });
+  if (!(body instanceof FormData)) headers.set("content-type", "application/json");
+  return new Request(ORIGIN + "/api/bff", {
+    headers, method: "POST", body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
+  });
+}
+
+function status(code: number) {
+  return (error: unknown) => error instanceof HttpError && error.status === code;
+}
+
+async function cookies() {
+  return (await createSession(partner)).split(";")[0];
+}
+
+test("описание публичных и защищённых вызовов зависит от профиля", () => {
+  const remote = buildCatalogue(spec, "remote", null);
+  const demo = buildCatalogue(spec, "demo", null);
+  const authorized = buildCatalogue(spec, "remote", partner);
+  assert.equal(remote.length, 7);
+  assert.equal(remote.find(({ id }) => id === "health")?.allowed, true);
+  assert.equal(remote.find(({ id }) => id === "usage-daily")?.allowed, false);
+  assert.equal(demo.find(({ id }) => id === "usage-daily")?.allowed, true);
+  for (const anonymous of [remote, demo]) {
+    const summary = anonymous.find(({ id }) => id === "calls-summary");
+    assert.equal(summary?.allowed, false);
+    assert.equal(summary?.body, "file");
+    assert.match(summary?.example ?? "", /session\.cookies/);
+    assert.equal(anonymous.filter(({ path, allowed }) => path === "/future" && !allowed).length, 2);
+  }
+  assert.equal(authorized.find(({ id }) => id === "calls-summary")?.allowed, true);
+  const upload = authorized.find(({ id }) => id === "partner-upload");
+  assert.equal(upload?.allowed, true);
+  assert.ok(upload?.responses.some(({ status }) => status === "202"));
+  assert.ok(upload?.parameters.some(({ name }) => name === "X-Filename-UTF8"));
+});
+
+test("параметры проверяются по схеме до построения запроса", () => {
+  const period = { from: "2026-11-01", to: "2026-11-02" };
+  assert.equal(prepareParameters("/files", listParameters, { ...period, limit: "2" }),
+    "/files?from=2026-11-01&to=2026-11-02&limit=2");
+  for (const input of [
+    { ...period, unknown: "1" }, { ...period, limit: "501" },
+    { ...period, from: "2026-02-30" }, { ...period, to: period.from },
+  ]) assert.throws(() => prepareParameters("/files", listParameters, input), status(422));
+  assert.throws(() => prepareParameters("/files/{file_id}", [
+    { name: "file_id", in: "path", required: true, schema: { pattern: "^[0-9a-f]{32}$" } },
+  ], { file_id: "../admin" }), status(422));
+});
+
+test("гость получает 401 на сводке до разбора тела и обращения к FastAPI", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", () => Promise.reject(new Error("unexpected request")));
+  await assert.rejects(applicationOperation(request(), "calls-summary"), status(401));
+  await assert.rejects(applicationOperation(request(), "../admin"), status(404));
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("сводка после входа сохраняет исходный файл и время БД null", async (t) => {
+  const original = Uint8Array.from([0xef, 0xbb, 0xbf, 0x61, 0x0a]);
+  const form = new FormData();
+  form.append("file", new File([original], "summary.csv"));
+  const cookie = await cookies();
+  const upstream = t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
+    assert.equal(String(url), "https://upstream.example/api-base/api/v1/calls/summary");
+    assert.equal(init?.method, "POST");
+    const forwarded = init?.body;
+    assert.ok(forwarded instanceof File);
+    assert.deepEqual(new Uint8Array(await forwarded.arrayBuffer()), original);
+    return Response.json({ data: { subscriber_summary: [] }, db_elapsed_ms: null });
+  });
+  const result = await applicationOperation(request(form, cookie), "calls-summary");
+  assert.deepEqual(await result.json(), { data: { subscriber_summary: [] }, db_elapsed_ms: null });
+  assert.equal(upstream.mock.callCount(), 1);
+});
+
+test("чужой партнёр отклоняется, а неподтверждённый ответ удалённого API скрыт", async (t) => {
+  const cookie = await cookies();
+  const businessRequests: string[] = [];
+  t.mock.method(globalThis, "fetch", (url: string | URL | Request, init?: RequestInit) => {
+    const destination = String(url);
+    if (destination.endsWith("/openapi.json")) return Promise.resolve(Response.json(spec));
+    businessRequests.push(destination);
+    assert.equal(new Headers(init?.headers).get("x-a1-expected-partner"), "buyer-a");
+    return Promise.resolve(Response.json({
+      data: [{ subscriber_id: "foreign-record" }], db_elapsed_ms: 0,
+    }, { headers: { "x-a1-partner": "buyer-b" } }));
+  });
+  const params = { from: "2026-11-01", to: "2026-11-02" };
+  await assert.rejects(applicationOperation(request({ params, partnerId: "buyer-b" }, cookie), "partner-files"),
+    status(403));
+  assert.deepEqual(businessRequests, []);
+  await assert.rejects(applicationOperation(request({ params }, cookie), "partner-files"), status(502));
+  assert.equal(businessRequests.length, 1);
+});
+
+test("неподтверждённая поддержка областей запрещает запись в старый API", async (t) => {
+  const form = new FormData();
+  form.append("file", new File(["some data"], "calls.csv"));
+  const cookie = await cookies();
+  const methods: string[] = [];
+  t.mock.method(globalThis, "fetch", (_url: string | URL | Request, init?: RequestInit) => {
+    methods.push(init?.method ?? "GET");
+    return Promise.resolve(Response.json({ data: [], db_elapsed_ms: 1 }));
+  });
+  await assert.rejects(applicationOperation(request(form, cookie), "partner-upload"), status(502));
+  assert.deepEqual(methods, ["GET"]);
+});
+
+test("кириллическое имя передаётся ASCII-заголовком, а ответ 202 доступен пользователю", async (t) => {
+  const form = new FormData();
+  const original = "Звонки & отчёт.csv";
+  const bytes = Uint8Array.of(0xff, 0x00, 0x22);
+  form.append("file", new File([bytes], original));
+  const cookie = await cookies();
+  const methods: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string | URL | Request, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    methods.push(method);
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("x-a1-expected-partner"), "buyer-a");
+    if (method === "GET") {
+      return Response.json({ data: [], db_elapsed_ms: 0 }, { headers: { "x-a1-partner": "buyer-a" } });
+    }
+    assert.equal(headers.get("x-filename"), "upload");
+    assert.equal(decodeURIComponent(headers.get("x-filename-utf8") ?? ""), original);
+    const forwarded = init?.body;
+    assert.ok(forwarded instanceof File);
+    assert.deepEqual(new Uint8Array(await forwarded.arrayBuffer()), bytes);
+    return Response.json({ data: { state: "queued" }, db_elapsed_ms: null }, {
+      status: 202, headers: { "x-a1-partner": "buyer-a" },
+    });
+  });
+  const result = await applicationOperation(request(form, cookie), "partner-upload");
+  assert.equal(result.status, 202);
+  assert.deepEqual(await result.json(), { data: { state: "queued" }, db_elapsed_ms: null });
+  assert.deepEqual(methods, ["GET", "POST"]);
+});
+
+test("потоковая загрузка передаёт исходные байты и длину после проверки партнёра", async (t) => {
+  const cookie = await cookies();
+  const data = new TextEncoder().encode("fixture,csv\npartial,body");
+  const upstream = t.mock.method(globalThis, "fetch", async (_url: string | URL | Request, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("x-a1-expected-partner"), "buyer-a");
+    if (init?.method !== "POST") {
+      return new Response(null, { headers: { "x-a1-partner": "buyer-a" } });
+    }
+    assert.ok(init.body instanceof ReadableStream);
+    assert.equal(headers.get("content-length"), String(data.length));
+    assert.equal(headers.get("x-filename-utf8"), encodeURIComponent("проверка.csv"));
+    assert.deepEqual(new Uint8Array(await new Response(init.body).arrayBuffer()), data);
+    return Response.json({ data: { file_id: "file", state: "pending" }, db_elapsed_ms: 3 }, {
+      status: 201, headers: { "x-a1-partner": "buyer-a" },
+    });
+  });
+  const incoming = new Request(ORIGIN + "/api/bff/app/partner-upload", {
+    method: "POST", body: data, headers: {
+      Origin: ORIGIN, Cookie: cookie, "Content-Type": "application/octet-stream",
+      "X-Filename-UTF8": encodeURIComponent("проверка.csv"), "Content-Length": String(data.length),
+    },
+  });
+  assert.equal((await applicationOperation(incoming, "partner-upload")).status, 201);
+  assert.equal(upstream.mock.callCount(), 2);
+});

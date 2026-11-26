@@ -57,5 +57,10 @@ def partner_for(request, permission):
             if hmac.compare_digest(digest, candidate):
                 if permission not in permissions:
                     raise HTTPException(403, "Permission required")
+                expected = request.headers.get("x-a1-expected-partner")
+                if expected is not None:
+                    if expected != partner:
+                        raise HTTPException(403, "Partner scope mismatch")
+                    request.state.verified_partner = partner
                 return partner
     raise HTTPException(401, "Partner credential required", headers={"WWW-Authenticate": "Bearer"})

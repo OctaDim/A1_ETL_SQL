@@ -2,7 +2,17 @@
 
 Oracle API и ежедневная обработка партнёрских начислений. [Исходное задание](_docs/Tasks.md)
 
-## Локальный запуск
+## Демо с веб-интерфейсом
+
+Запустите из корня проекта:
+
+```bash
+./scripts/local-up.sh --demo
+```
+
+Команда поднимает Oracle, API, Airflow и frontend, создаёт тестовые учётные данные и выводит адреса готового стенда. [local-development.md](docs/local-development.md) · [frontend/README.md](frontend/README.md)
+
+## Локальный запуск API и Airflow
 
 После клонирования скопируйте выданные файлы учётных данных в `.local/secrets/`. Затем выполните из корня проекта:
 
@@ -19,6 +29,7 @@ Oracle API и ежедневная обработка партнёрских н�
 | [`a1_service/api/`](a1_service/api) | HTTP-приложение, авторизация и отчёты. |
 | [`a1_service/etl/`](a1_service/etl) | Обработка файлов партнёров и запись в Oracle. |
 | [`a1_service/partner/`](a1_service/partner) | Приём и регистрация файлов для API и ETL. |
+| [`frontend/`](frontend) | Next.js, серверный BFF, интерфейс и браузерные проверки. |
 | [`oracle/`](oracle) | Установщик Oracle, SQL, PL/SQL и тестовые данные. |
 | [`orchestration/airflow/`](orchestration/airflow) | DAG `partner_charges` и зафиксированная версия Airflow. |
 | [`scripts/`](scripts) | Команды запуска и управление локальным стендом. |

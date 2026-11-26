@@ -7,3 +7,15 @@ __pycache__/
 *.py[cod]
 /Записи о начислениях/
 /.local/
+/frontend/node_modules/
+/frontend/.next/
+/frontend/.local/
+/frontend/.env
+/frontend/.env.local
+/frontend/.env.*.local
+/frontend/.env.production
+/frontend/.env.development
+/frontend/next-env.d.ts
+/frontend/*.tsbuildinfo
+/frontend/test-results/
+/frontend/playwright-report/

@@ -1,0 +1,178 @@
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
+import { HttpError, record } from "./http.ts";
+import { validPasswordHash } from "./password.ts";
+
+export const permissions = ["partner.upload", "partner.read", "reports.read_all", "airflow.read", "airflow.trigger"] as const;
+export type Permission = typeof permissions[number];
+export const loginPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const partnerPattern = /^[a-zA-Z0-9_-]{1,64}$/;
+const tokenPattern = /^[A-Za-z0-9._~+\/-]{16,256}={0,2}$/;
+
+export type User = { login: string; partnerId?: string; permissions: Permission[] };
+type Account = User & { passwordHash: string };
+type ServiceAccount = { username: string; password: string };
+type Partner = { readToken: string; uploadToken?: string };
+type DemoAccount = { login: string; password: string; description: string };
+
+export type Config = {
+  mode: "remote" | "local" | "demo";
+  origin: string;
+  apiBase: string;
+  airflowApiBase: string;
+  links: { airflow: string; dag: string };
+  state: string;
+  demoFile?: string;
+  users: Map<string, Account>;
+  partners: Record<string, Partner>;
+  airflow: { read: ServiceAccount; trigger: ServiceAccount };
+};
+
+function invalid(name: string): never {
+  throw new HttpError(503, `Проверьте серверную настройку ${name}.`);
+}
+
+function setting(name: string): string {
+  return process.env[name] || invalid(name);
+}
+
+function configuredPath(name: string): string {
+  const path = setting(name);
+  return isAbsolute(path) ? path : invalid(name);
+}
+
+function url(name: string, mode: Config["mode"]): URL {
+  let result: URL;
+  try {
+    result = new URL(setting(name));
+  } catch {
+    return invalid(name);
+  }
+  const local = mode !== "remote" && result.protocol === "http:" && result.hostname === "127.0.0.1";
+  if ((!local && result.protocol !== "https:") || result.username || result.password || result.search || result.hash) {
+    return invalid(name);
+  }
+  if (mode === "demo" && !local) return invalid(name);
+  return result;
+}
+
+export function privateDirectory(path: string): string {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  const stats = lstatSync(path);
+  if (!stats.isDirectory() || (stats.mode & 0o077) !== 0 ||
+      (process.getuid && stats.uid !== process.getuid())) return invalid("каталога состояния BFF");
+  return path;
+}
+
+export function readPrivateJson(path: string): unknown {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > 1024 * 1024 || (info.mode & 0o077) !== 0 ||
+        (process.getuid && info.uid !== process.getuid())) return invalid("приватного файла BFF");
+    return JSON.parse(readFileSync(fd, "utf8"));
+  } catch {
+    return invalid("приватного файла BFF");
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function accounts(values: unknown, partners: Config["partners"]): Map<string, Account> {
+  if (!Array.isArray(values) || values.length === 0) return invalid("users");
+  const result = new Map<string, Account>();
+  for (const value of values as unknown[]) {
+    if (!record(value) || typeof value.login !== "string" || !loginPattern.test(value.login) ||
+        !validPasswordHash(value.passwordHash) || !Array.isArray(value.permissions) ||
+        value.permissions.length === 0 || value.permissions.some((p) => !permissions.includes(p)) ||
+        result.has(value.login)) return invalid("users");
+    const rights = value.permissions as Permission[];
+    const partnerRights = rights.some((permission) => permission.startsWith("partner."));
+    if (partnerRights !== (typeof value.partnerId === "string") ||
+        (partnerRights && rights.some((permission) => !permission.startsWith("partner.")))) return invalid("users");
+    if (typeof value.partnerId === "string") {
+      if (!Object.hasOwn(partners, value.partnerId) ||
+          (rights.includes("partner.upload") && !partners[value.partnerId].uploadToken)) return invalid("users");
+    }
+    result.set(value.login, {
+      login: value.login, passwordHash: value.passwordHash, permissions: rights,
+      ...(typeof value.partnerId === "string" ? { partnerId: value.partnerId } : {}),
+    });
+  }
+  return result;
+}
+
+function partnerTokens(values: unknown): Config["partners"] {
+  if (!record(values) || Object.keys(values).length === 0) return invalid("partners");
+  const result: Config["partners"] = Object.create(null);
+  const tokens = new Set<string>();
+  for (const [id, value] of Object.entries(values)) {
+    if (!partnerPattern.test(id) || !record(value) || typeof value.readToken !== "string" ||
+        !tokenPattern.test(value.readToken) || tokens.has(value.readToken)) return invalid("partners");
+    tokens.add(value.readToken);
+    if (value.uploadToken !== undefined) {
+      if (typeof value.uploadToken !== "string" || !tokenPattern.test(value.uploadToken) ||
+          tokens.has(value.uploadToken)) return invalid("partners");
+      tokens.add(value.uploadToken);
+    }
+    result[id] = { readToken: value.readToken, uploadToken: value.uploadToken as string | undefined };
+  }
+  return result;
+}
+
+function serviceAccount(value: unknown): ServiceAccount {
+  if (!record(value) || typeof value.username !== "string" || !loginPattern.test(value.username) ||
+      typeof value.password !== "string" || value.password.length < 1 || value.password.length > 256) {
+    return invalid("airflow");
+  }
+  return { username: value.username, password: value.password };
+}
+
+let config: Config | undefined;
+export function getConfig(): Config {
+  if (config) return config;
+  const mode = process.env.A1_FRONTEND_MODE ?? "remote";
+  if (mode !== "remote" && mode !== "local" && mode !== "demo") return invalid("A1_FRONTEND_MODE");
+  const publicUrl = url("A1_FRONTEND_ORIGIN", mode);
+  if (publicUrl.pathname !== "/") return invalid("A1_FRONTEND_ORIGIN");
+  if (mode !== "remote" && publicUrl.protocol !== "http:") return invalid("A1_FRONTEND_ORIGIN");
+  const configPath = configuredPath("A1_FRONTEND_CONFIG");
+  const data = readPrivateJson(configPath);
+  if (!record(data) || !record(data.airflow)) return invalid("A1_FRONTEND_CONFIG");
+  const partners = partnerTokens(data.partners);
+  const airflow = { read: serviceAccount(data.airflow.read), trigger: serviceAccount(data.airflow.trigger) };
+  if (airflow.read.username === airflow.trigger.username) return invalid("airflow");
+  const apiBase = url("A1_API_BASE_URL", mode).href.replace(/\/+$/, "");
+  const airflowApiBase = url("AIRFLOW_API_BASE_URL", mode).href.replace(/\/+$/, "");
+  config = {
+    mode, origin: publicUrl.origin, apiBase, airflowApiBase, partners, airflow,
+    users: accounts(data.users, partners),
+    links: { airflow: url("AIRFLOW_UI_URL", mode).href, dag: url("AIRFLOW_DAG_URL", mode).href },
+    state: privateDirectory(configuredPath("A1_FRONTEND_STATE")),
+    demoFile: mode === "demo" ? join(dirname(configPath), "frontend-test-users.json") : undefined,
+  };
+  return config;
+}
+
+export function demoAllowed(request: Request): boolean {
+  const cfg = getConfig();
+  return cfg.mode === "demo" && process.env.A1_DEMO_DIRECT === "1" &&
+    request.headers.get("host") === new URL(cfg.origin).host;
+}
+
+export function demoAccounts(request: Request): { frontend: DemoAccount[]; airflow: DemoAccount[] } {
+  if (!demoAllowed(request)) throw new HttpError(404, "Страница недоступна.");
+  const path = getConfig().demoFile;
+  const data = readPrivateJson(path || invalid("демопрофиля BFF"));
+  if (!record(data)) return invalid("демопрофиля BFF");
+  function entries(value: unknown): DemoAccount[] {
+    if (!Array.isArray(value) || value.length > 20) return invalid("демопрофиля BFF");
+    return (value as unknown[]).map((entry) => {
+      if (!record(entry) || typeof entry.login !== "string" || typeof entry.password !== "string" ||
+          typeof entry.description !== "string") return invalid("демопрофиля BFF");
+      return { login: entry.login, password: entry.password, description: entry.description };
+    });
+  }
+  return { frontend: entries(data.frontend), airflow: entries(data.airflow) };
+}

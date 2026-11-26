@@ -2,10 +2,12 @@
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
 from tempfile import SpooledTemporaryFile
 from time import perf_counter_ns
+from urllib.parse import unquote
 
 import oracledb
 from fastapi import FastAPI, HTTPException, Request
@@ -45,7 +47,7 @@ app.include_router(partner_router)
 @app.middleware("http")
 async def safe_errors(request, call_next):
     try:
-        return await call_next(request)
+        response = await call_next(request)
     except Exception as error:
         reason = error_type(error)
         event(logging.ERROR, "api_operation_failed", error_code=reason)
@@ -54,6 +56,10 @@ async def safe_errors(request, call_next):
             {"detail": "Oracle operation failed" if unavailable else "Service operation failed"},
             status_code=503 if unavailable else 500,
         )
+    partner = getattr(request.state, "verified_partner", None)
+    if partner is not None:
+        response.headers["x-a1-partner"] = partner
+    return response
 
 
 @app.get("/health")
@@ -105,6 +111,18 @@ def body_bounds(request, maximum):
     return maximum, declared
 
 
+def upload_filename(request):
+    encoded = request.headers.get("x-filename-utf8")
+    if encoded is None:
+        return request.headers.get("x-filename", "upload")
+    if not encoded.isascii() or re.search(r"%(?![0-9a-fA-F]{2})", encoded):
+        raise HTTPException(400, "Invalid upload filename")
+    try:
+        return unquote(encoded, encoding="utf-8", errors="strict")
+    except UnicodeError:
+        raise HTTPException(400, "Invalid upload filename") from None
+
+
 def training_result(stream):
     validated = validate_calls(stream)
     return validated.summary(), validated.quality()
@@ -137,7 +155,7 @@ async def csv_summary(request: Request):
 async def upload_file(request: Request):
     partner = partner_for(request, "upload")
     maximum, declared = body_bounds(request, upload_limit())
-    with Upload(partner, request.headers.get("x-filename", "upload")) as upload:
+    with Upload(partner, upload_filename(request)) as upload:
         try:
             async for chunk in request.stream():
                 if upload.size + len(chunk) > maximum:

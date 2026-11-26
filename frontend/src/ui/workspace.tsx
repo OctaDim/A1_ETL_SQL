@@ -1,0 +1,167 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { AirflowPanel } from "./airflow";
+import { Catalog } from "./catalog";
+import { can, postJson, requestJson, type DemoAccount, type Session, type User } from "./client";
+import { ErrorNotice, Icon, Modal, Notice, Table, Tabs } from "./components";
+import { Partners, ReportBrowser } from "./partners";
+import { useEndpoint } from "./query";
+
+type Tab = "partners" | "etl" | "catalog" | "demo";
+
+const sections = {
+  partners: { title: "Партнёры", description: "Загрузка файлов и отчёты по своему партнёру." },
+  etl: { title: "ETL", description: "Партнёрские отчёты и обработка очереди в Airflow." },
+  catalog: { title: "Каталог API", description: "Методы, параметры и выполнение запросов к API проекта." },
+  demo: { title: "Тестовые учётные данные", description: "Логины и пароли локального демостенда." },
+};
+
+function defaultTab(user: User | null): Tab {
+  if (can(user, "partner.upload") || can(user, "partner.read")) return "partners";
+  if (can(user, "reports.read_all") || can(user, "airflow.read") || can(user, "airflow.trigger")) return "etl";
+  return "catalog";
+}
+
+export function Workspace() {
+  const [revision, setRevision] = useState(0);
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [prefill, setPrefill] = useState<DemoAccount>();
+  const session = useEndpoint<Session>("session", { revision });
+  const user = session.value?.user ?? null;
+  const isDemo = session.value?.demo ?? false;
+  const reportPermission = can(user, "reports.read_all");
+  const readAirflow = can(user, "airflow.read");
+  const triggerAirflow = can(user, "airflow.trigger");
+  const [logoutError, setLogoutError] = useState<Error>();
+
+  const tabs: { id: Tab; label: string; icon: "files" | "pipeline" | "api" | "key" }[] = [];
+  if (can(user, "partner.upload") || can(user, "partner.read")) tabs.push({ id: "partners", label: "Партнёры", icon: "files" });
+  if (reportPermission || readAirflow || triggerAirflow) tabs.push({ id: "etl", label: "ETL", icon: "pipeline" });
+  tabs.push({ id: "catalog", label: "API", icon: "api" });
+  if (isDemo) tabs.push({ id: "demo", label: "Тестовые учётные данные", icon: "key" });
+  const active = tab && tabs.some(({ id }) => id === tab) ? tab : defaultTab(user);
+  const { title, description } = sections[active];
+
+  function openLogin(account?: DemoAccount) {
+    setPrefill(account);
+    setLoginOpen(true);
+  }
+
+  async function logout() {
+    try {
+      await requestJson("logout", postJson({}));
+      setRevision((value) => value + 1);
+      setTab(null);
+      setLogoutError(undefined);
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error : new Error("Не удалось выйти."));
+    }
+  }
+
+  return <>
+    <a href="#workspace" className="skip-link">Перейти к содержимому</a>
+    <header className="masthead">
+      <div className="masthead-content">
+        <div className="brand"><span className="brand-mark" aria-hidden="true">A1</span><span>A1 ETL SQL</span></div>
+        <div className="identity">
+          {user ? <>
+            <span className="identity-name"><strong>{user.login}</strong>{user.partnerId && <small>{user.partnerId}</small>}</span>
+            <button type="button" className="button top-button" onClick={() => void logout()}>Выйти</button>
+          </> : <button type="button" className="button top-button" onClick={() => openLogin()}>Войти</button>}
+        </div>
+      </div>
+    </header>
+    <nav className="nav-bar" aria-label="Основная навигация">
+      <div className="container"><Tabs tabs={tabs} value={active} onChange={setTab} /></div>
+    </nav>
+    <main id="workspace" className="container workspace">
+      <section id={"panel-" + active} role="tabpanel" aria-labelledby={"tab-" + active} tabIndex={0}
+        className="tab-panel">
+        <div className="page-title"><h1>{title}</h1><p>{description}</p></div>
+        <ErrorNotice error={session.error} onRetry={() => setRevision((value) => value + 1)} />
+        <ErrorNotice error={logoutError} />
+        {session.loading && <Notice>Проверяем сессию…</Notice>}
+        {active === "partners" && user && <Partners key={user.login} user={user} demo={isDemo} />}
+        {active === "etl" && user && <div className="workspace-grid">
+          {reportPermission && <ReportBrowser key={"reports-" + user.login} />}
+          {(readAirflow || triggerAirflow) && <AirflowPanel key={"airflow-" + user.login}
+            read={readAirflow} trigger={triggerAirflow} links={session.value?.links ?? null} demo={isDemo} />}
+        </div>}
+        {active === "catalog" && !session.loading && <Catalog key={user?.login ?? "guest"} user={user} demo={isDemo} onLogin={() => openLogin()} />}
+        {active === "demo" && isDemo && <DemoCredentials onChoose={openLogin} />}
+      </section>
+      {tabs.filter(({ id }) => id !== active).map(({ id }) => (
+        <section key={id} id={"panel-" + id} role="tabpanel" aria-labelledby={"tab-" + id} hidden />
+      ))}
+    </main>
+    <Modal open={loginOpen} title="Вход в A1 ETL SQL" onClose={() => setLoginOpen(false)}>
+      <LoginForm key={prefill?.login ?? "login"} prefill={prefill} demo={isDemo}
+        onDemo={() => { setLoginOpen(false); setTab("demo"); }}
+        onCancel={() => setLoginOpen(false)}
+        onSuccess={() => { setLoginOpen(false); setPrefill(undefined); setRevision((value) => value + 1); setTab(null); }} />
+    </Modal>
+  </>;
+}
+
+function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
+  prefill?: DemoAccount;
+  demo: boolean;
+  onDemo: () => void;
+  onCancel: () => void;
+  onSuccess: () => void;
+}) {
+  const [error, setError] = useState<Error>();
+  const [loading, setLoading] = useState(false);
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setLoading(true);
+    setError(undefined);
+    try {
+      await requestJson("login", postJson({ login: data.get("login"), password: data.get("password") }));
+      onSuccess();
+    } catch (error) {
+      setError(error instanceof Error ? error : new Error("Не удалось войти."));
+      setLoading(false);
+    }
+  }
+  return <form onSubmit={(event) => void login(event)} className="dialog-form">
+    {demo ? <p className="hint">Данные для входа есть в разделе{" "}
+      <button type="button" className="text-button" onClick={onDemo}>«Тестовые учётные данные»</button>.</p>
+      : <p className="hint">Логин и пароль выдаёт администратор установки.</p>}
+    <label>Логин<input name="login" autoComplete="username" defaultValue={prefill?.login} required /></label>
+    <label>Пароль<input name="password" type="password" autoComplete="current-password" defaultValue={prefill?.password} required /></label>
+    <ErrorNotice error={error} />
+    <div className="dialog-actions">
+      <button type="button" className="button secondary" onClick={onCancel}>Отмена</button>
+      <button type="submit" className="button primary" disabled={loading}>{loading ? "Входим…" : "Войти"}</button>
+    </div>
+  </form>;
+}
+
+function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => void }) {
+  const credentials = useEndpoint<{ frontend: DemoAccount[]; airflow: DemoAccount[] }>("demo");
+  if (credentials.loading) return <Notice>Загружаем данные для входа…</Notice>;
+  if (credentials.error) return <ErrorNotice error={credentials.error} />;
+  return <div className="workspace-grid">
+    {([
+      ["Вход во frontend", credentials.value.frontend, true],
+      ["Вход в Airflow", credentials.value.airflow, false],
+    ] as const).map(([label, accounts, frontend]) => (
+      <section className="surface" key={label}>
+        <div className="surface-head"><h2>{label}</h2></div>
+        <Table label={label} rows={accounts} rowKey={(row) => row.login} empty="Данные для входа недоступны."
+          columns={[
+            { label: "Роль", cell: (row) => row.description },
+            { label: "Логин", cell: (row) => <code>{row.login}</code> },
+            { label: "Пароль", cell: (row) => <code>{row.password}</code> },
+            ...(frontend ? [{ label: "Действие", cell: (row: DemoAccount) => (
+              <button type="button" className="text-button" onClick={() => onChoose(row)}>Войти</button>
+            ) }] : []),
+          ]} />
+      </section>
+    ))}
+  </div>;
+}

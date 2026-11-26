@@ -11,22 +11,34 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from oracle.launcher import DEFAULT_STATE_DIR, ROOT, checked, compose_project, docker, write_private
 
 from .config import (
-    AIRFLOW_KEYS, AIRFLOW_USER, AIRFLOW_USERS, API_FILE, ORACLE_FILE,
+    AIRFLOW_KEYS, AIRFLOW_USER, AIRFLOW_USERS, API_FILE, DEMO_AIRFLOW_ROLES, ORACLE_FILE,
     owned_directory, read_credentials, read_json, save_json,
+)
+from .demo import (
+    API_AUTH_FILE, FRONTEND, FRONTEND_ACCOUNTS, check_profile, frontend_build_environment,
+    frontend_environment, prepare_demo_credentials, prepare_frontend, ready_frontend,
 )
 
 HOST = "127.0.0.1"
 DAG = "partner_charges"
 REQUIREMENTS = ROOT / "orchestration" / "airflow" / "requirements.txt"
 DEFAULT_PORTS = {"oracle": 1522, "api": 8000, "airflow": 8080}
+DEMO_PORT = 3000
 AIRFLOW_PROCESSES = ("airflow-api", "airflow-scheduler", "airflow-dag-processor")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return None
+
+
 # Credentials for loopback requests must never pass through an inherited HTTP proxy.
-HTTP = build_opener(ProxyHandler({}))
+HTTP = build_opener(ProxyHandler({}), NoRedirect())
 
 
 def local_url(port):
@@ -55,11 +67,16 @@ def port_available(name, port):
 
 
 def values_for_ports(path, supplied, oracle_profile):
+    defaults = DEFAULT_PORTS
+    if getattr(supplied, "demo", False):
+        defaults = {**DEFAULT_PORTS, "frontend": DEMO_PORT}
+    elif getattr(supplied, "frontend_port", None) is not None:
+        raise ValueError("Порт frontend можно задать только с --demo")
     saved = read_json(path) if path.exists() else {}
-    if not isinstance(saved, dict) or saved.keys() - DEFAULT_PORTS.keys():
+    if not isinstance(saved, dict) or saved.keys() - defaults.keys():
         raise ValueError("Локальный файл портов повреждён")
     actual = {}
-    for name, default in DEFAULT_PORTS.items():
+    for name, default in defaults.items():
         if name == "oracle" and oracle_profile:
             if oracle_profile.get("host") != HOST:
                 raise ValueError("Существующий профиль Oracle использует другой IP. Для этого стенда нужен 127.0.0.1")
@@ -71,9 +88,9 @@ def values_for_ports(path, supplied, oracle_profile):
         port = requested if requested is not None else saved.get(name, default)
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError(f"Порт {name} должен быть от 1 до 65535")
+        if port in actual.values():
+            raise ValueError(f"Сервисы используют один порт {port}. Назначьте каждому отдельный порт")
         actual[name] = port
-    if len(set(actual.values())) != len(actual):
-        raise ValueError("Oracle, API и Airflow требуют разные порты")
     return actual
 
 
@@ -95,7 +112,10 @@ class Processes:
         self.local = local
 
     def log_path(self, name):
-        component = "api" if name == "api" else "airflow"
+        if name.startswith("frontend"):
+            component = "frontend"
+        else:
+            component = "api" if name == "api" else "airflow"
         return owned_directory(self.local / component / "logs") / f"{name}.log"
 
     def active(self, name):
@@ -230,14 +250,17 @@ def install_airflow(local, processes):
     return venv / "bin" / "airflow"
 
 
-def runtime_environment(credentials_dir, oracle_state):
+def runtime_environment(credentials_dir, oracle_state, *, demo=False):
     inbox = owned_directory(ROOT / "Записи о начислениях")
+    api_variable, api_file = ("A1_API_AUTH_FILE", API_AUTH_FILE) if demo else ("A1_API_TOKENS_FILE", API_FILE)
     return {
         **{key: value for key, value in os.environ.items()
-           if not key.startswith("AIRFLOW_") and key != "A1_ORACLE_WALLET_DIR"},
+           if not key.startswith("AIRFLOW_") and key not in {
+               "A1_ORACLE_WALLET_DIR", "A1_API_AUTH_FILE", "A1_API_TOKENS_FILE",
+           }},
         "A1_ORACLE_PROFILE": str(oracle_state / "connection.json"),
         "A1_ORACLE_CREDENTIALS": str(credentials_dir / ORACLE_FILE),
-        "A1_API_TOKENS_FILE": str(credentials_dir / API_FILE),
+        api_variable: str(credentials_dir / api_file),
         "A1_INBOX": str(inbox),
         "A1_PROJECT_DIR": str(ROOT),
         "A1_ETL_PYTHON": sys.executable,
@@ -245,13 +268,14 @@ def runtime_environment(credentials_dir, oracle_state):
     }
 
 
-def airflow_environment(local, credentials_dir, env, secrets, port):
+def airflow_environment(local, credentials_dir, env, secrets, port, *, demo=False):
     home = owned_directory(local / "airflow")
     config = home / "airflow.cfg"
     if not config.exists():
         write_private(config, "[core]\n")
     python_path = os.pathsep.join(filter(None, (str(ROOT), env.get("PYTHONPATH"))))
     no_proxy = ",".join(filter(None, (env.get("no_proxy", env.get("NO_PROXY")), HOST)))
+    roles = DEMO_AIRFLOW_ROLES if demo else {AIRFLOW_USER: "admin"}
     return {
         **env,
         "PYTHONPATH": python_path,
@@ -266,7 +290,7 @@ def airflow_environment(local, credentials_dir, env, secrets, port):
         "AIRFLOW__CORE__EXECUTOR": "LocalExecutor",
         "AIRFLOW__CORE__PARALLELISM": "2",
         "AIRFLOW__CORE__AUTH_MANAGER": "orchestration.airflow.local_auth.LocalAuthManager",
-        "AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS": f"{AIRFLOW_USER}:admin",
+        "AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS": ",".join(f"{name}:{role}" for name, role in roles.items()),
         "AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE": str(credentials_dir / AIRFLOW_USERS),
         "AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS": "False",
         "AIRFLOW__CORE__EXECUTION_API_SERVER_URL": f"{local_url(port)}/execution/",
@@ -306,11 +330,14 @@ def start(args, local, stack, processes):
     state = DEFAULT_STATE_DIR
     ports_file = stack / "ports.json"
     profile = state / "connection.json"
+    secrets_dir = local / "secrets"
+    check_profile(secrets_dir, state, stack, demo=args.demo)
     original = read_json(profile) if profile.exists() else {}
     ports = values_for_ports(ports_file, args, original)
-    secrets_dir = owned_directory(local / "secrets", restrict=True)
-    print("Проверяем предоставленные пароли, токены и ключи в .local/secrets/", flush=True)
-    secrets = read_credentials(secrets_dir, state)
+    if not args.demo:
+        secrets_dir = owned_directory(secrets_dir, restrict=True)
+        print("Проверяем предоставленные пароли, токены и ключи в .local/secrets/", flush=True)
+        secrets = read_credentials(secrets_dir, state)
     if not oracle_running(state, ports["oracle"]):
         port_available("Oracle", ports["oracle"])
     if not processes.active("api"):
@@ -318,15 +345,26 @@ def start(args, local, stack, processes):
     if not processes.active("airflow-api"):
         port_available("Airflow", ports["airflow"])
 
+    frontend = None
+    if args.demo:
+        if not processes.active("frontend"):
+            port_available("frontend", ports["frontend"])
+        print("Готовим приватный демонстрационный профиль в .local/secrets/", flush=True)
+        secrets = prepare_demo_credentials(secrets_dir, state, stack)
+        if not processes.active("frontend"):
+            build_env = frontend_build_environment(local, os.environ)
+            node, build_env = prepare_frontend(local, build_env, processes.log_path, logged_command)
+            frontend = (node, frontend_environment(local, secrets_dir, build_env, ports))
+
     owned_directory(state)
     if not ports_file.exists():
         save_json(ports_file, ports)
 
     print("Поднимаем Oracle 19c и проверяем схему и тестовые данные", flush=True)
     start_oracle(state, ports["oracle"], secrets_dir, secrets)
-    env = runtime_environment(secrets_dir, state)
+    env = runtime_environment(secrets_dir, state, demo=args.demo)
     airflow = install_airflow(local, processes)
-    af_env = airflow_environment(local, secrets_dir, env, secrets[AIRFLOW_KEYS], ports["airflow"])
+    af_env = airflow_environment(local, secrets_dir, env, secrets[AIRFLOW_KEYS], ports["airflow"], demo=args.demo)
     if not any(processes.active(name) for name in AIRFLOW_PROCESSES):
         print("Инициализируем метаданные Airflow", flush=True)
         logged_command([str(airflow), "db", "migrate"], processes.log_path("airflow-db"),
@@ -342,6 +380,8 @@ def start(args, local, stack, processes):
     )
     started = []
     service_ports = {"api": ports["api"], "airflow-api": ports["airflow"]}
+    if args.demo:
+        service_ports["frontend"] = ports["frontend"]
     try:
         for name, command, environment in commands:
             if processes.active(name):
@@ -356,6 +396,18 @@ def start(args, local, stack, processes):
         wait_ready("API", lambda: ready_api(ports["api"]), processes, ("api",), service_ports)
         wait_ready("Airflow", lambda: ready_airflow(ports["airflow"], secrets[AIRFLOW_USERS][AIRFLOW_USER]),
                    processes, AIRFLOW_PROCESSES, service_ports)
+        if args.demo:
+            if frontend is None:
+                print("Переиспользуем процесс frontend", flush=True)
+            else:
+                node, frontend_env = frontend
+                port_available("frontend", ports["frontend"])
+                print("Запускаем frontend", flush=True)
+                if processes.start("frontend", [str(node), str(FRONTEND / "scripts" / "serve.mjs")], frontend_env):
+                    started.append("frontend")
+            print("Проверяем вход, партнёрские отчёты и чтение Airflow через BFF", flush=True)
+            wait_ready("Frontend", lambda: ready_frontend(HTTP, ports["frontend"], secrets[FRONTEND_ACCOUNTS]),
+                       processes, ("frontend",), service_ports)
     except BaseException:
         for name in reversed(started):
             processes.stop(name)
@@ -363,6 +415,8 @@ def start(args, local, stack, processes):
 
     oracle = read_json(profile)
     print("Стенд готов к работе.")
+    if args.demo:
+        print(f"Frontend: {local_url(ports['frontend'])}/")
     print(f"Swagger API: {local_url(ports['api'])}/docs")
     print(f"Health API: {local_url(ports['api'])}/health")
     print(f"Airflow {airflow_version()}: {local_url(ports['airflow'])}/")
@@ -376,11 +430,13 @@ def start(args, local, stack, processes):
         (AIRFLOW_KEYS, "ключи Airflow"),
     ):
         print(f"  {secrets_dir / filename} — {purpose}")
+    if args.demo:
+        print(f"  {secrets_dir / FRONTEND_ACCOUNTS} — тестовые логины frontend и интерфейса Airflow")
     print(f"Сертификат сервера Oracle: {oracle['server_cert_file']}")
 
 
 def stop(stack, processes):
-    for name in (*reversed(AIRFLOW_PROCESSES), "api"):
+    for name in ("frontend", *reversed(AIRFLOW_PROCESSES), "api"):
         processes.stop(name)
     ports = stack / "ports.json"
     if ports.is_file() and oracle_running(DEFAULT_STATE_DIR, read_json(ports)["oracle"]):
@@ -393,6 +449,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in DEFAULT_PORTS:
         parser.add_argument(f"--{name}-port", type=int)
+    parser.add_argument("--demo", action="store_true", help="Start the complete loopback demo with generated credentials")
+    parser.add_argument("--frontend-port", type=int, help="Frontend loopback port for --demo")
     parser.add_argument("--stop", action="store_true", help="Stop this checkout's stand and preserve data")
     args = parser.parse_args()
     try:

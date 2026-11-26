@@ -1,0 +1,201 @@
+import { useState, type FormEvent } from "react";
+import { defaultDateRange } from "./calendar";
+import { BrowserError, can, execute, type AppResult, type Params, type User } from "./client";
+import { ErrorNotice, Icon, Notice, Timing } from "./components";
+import { useEndpoint } from "./query";
+
+type ParameterSchema = {
+  type?: string; format?: string; default?: unknown; minimum?: number; maximum?: number;
+  maxLength?: number; enum?: unknown[]; anyOf?: ParameterSchema[];
+};
+type Parameter = {
+  name: string; in: string; required?: boolean; description?: string; schema?: ParameterSchema;
+};
+type Operation = {
+  id: string; method: string; path: string; title: string; description?: string;
+  parameters: Parameter[]; body: "file" | null; responses: { status: string; description: string; example?: unknown }[];
+  permission: string; example: string; allowed: boolean;
+};
+
+const names: Record<string, string> = {
+  health: "Проверка связи с Oracle",
+  "phones-best-installment": "Телефон с лучшей рассрочкой",
+  "usage-daily": "Суточный отчёт по использованию",
+  "table-prefix-count": "Количество таблиц по префиксам",
+  "calls-summary": "Сводка по CSV",
+  "partner-upload": "Загрузить файл партнёра",
+  "partner-files": "Загрузки партнёра",
+  "partner-file": "Карточка файла",
+  "partner-file-reports": "Отчёты по файлам",
+  "partner-file-report": "Отчёт о качестве файла",
+  "partner-file-records": "Принятые записи файла",
+  "partner-calls": "Успешные записи партнёра",
+  "partner-mart": "Витрина начислений",
+  "partner-history": "История корректировок",
+};
+
+const permissions: Record<string, string> = {
+  public: "Вход не требуется",
+  session: "Действующая сессия",
+  "partner.upload": "Загрузка от партнёра",
+  "partner.read": "Чтение отчётов партнёра",
+  "reports.read_all": "Доступ оператора к отчётам",
+  unavailable: "Задайте политику доступа к операции",
+};
+
+export function Catalog({ user, demo, onLogin }: { user: User | null; demo: boolean; onLogin: () => void }) {
+  const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState("");
+  const catalog = useEndpoint<{ operations: Operation[] }>("catalog", { revision });
+  const operations = catalog.value?.operations ?? [];
+  const needle = query.trim().toLowerCase();
+  const visible = operations.filter((item) =>
+    [item.method, item.path, names[item.id] ?? item.title].join(" ").toLowerCase().includes(needle));
+  const active = visible.find((item) => item.id === selected) ?? visible.find((item) => item.id === "health") ?? visible[0];
+
+  if (catalog.loading) return <Notice>Получаем каталог из OpenAPI…</Notice>;
+  if (catalog.error) return <ErrorNotice error={catalog.error} onRetry={() => setRevision((value) => value + 1)} />;
+  return <div className="catalog-layout">
+    <aside className="surface catalog-index">
+      <div className="surface-head"><h2>Операции<span className="index-count">{operations.length}</span></h2></div>
+      <label className="catalog-search">Поиск по методу, пути или названию
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Например, /health" />
+      </label>
+      {visible.length === 0 && <Notice>Операции не найдены.</Notice>}
+      <ul className="operation-list">
+        {visible.map((item) => <li key={item.id}>
+          <button type="button" className="operation-item" aria-pressed={active?.id === item.id}
+            onClick={() => setSelected(item.id)}>
+            <span className={"method method-" + item.method.toLowerCase()}>{item.method}</span>
+            <span><strong>{names[item.id] ?? item.title}</strong><code>{item.path}</code></span>
+          </button>
+        </li>)}
+      </ul>
+    </aside>
+    {active && <OperationView key={active.id} operation={active} user={user} demo={demo} onLogin={onLogin} />}
+  </div>;
+}
+
+function ParameterInput({ parameter }: { parameter: Parameter }) {
+  const schema = parameter.schema?.anyOf?.find(({ type }) => type !== "null") ?? parameter.schema;
+  const values = schema?.enum ?? (schema?.type === "boolean" ? [true, false] : null);
+  const defaults = defaultDateRange();
+  const defaultValue = parameter.name === "from" ? defaults.from : parameter.name === "to" ? defaults.to :
+    typeof schema?.default === "string" || typeof schema?.default === "number" || typeof schema?.default === "boolean" ?
+      String(schema.default) : "";
+  const type = schema?.format === "date" ? "date" :
+    schema?.type === "integer" || schema?.type === "number" ? "number" : "text";
+  return <label>
+    <span><code>{parameter.name}</code>{parameter.required && <span className="required"> обязателен</span>}</span>
+    {values ? <select name={parameter.name} required={parameter.required} defaultValue={defaultValue}>
+      <option value="">Выберите значение</option>
+      {values.map((value) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}
+    </select> : <input name={parameter.name} type={type} required={parameter.required}
+      defaultValue={defaultValue} min={type === "number" ? schema?.minimum : undefined} maxLength={schema?.maxLength}
+      max={type === "number" ? schema?.maximum : undefined}
+      step={schema?.type === "number" ? "any" : undefined} />}
+    {parameter.description && <small>{parameter.description}</small>}
+  </label>;
+}
+
+function OperationView({ operation, user, demo, onLogin }: {
+  operation: Operation; user: User | null; demo: boolean; onLogin: () => void;
+}) {
+  const [result, setResult] = useState<AppResult<unknown>>();
+  const [error, setError] = useState<Error>();
+  const [busy, setBusy] = useState(false);
+  const selectPartner = can(user, "reports.read_all") && operation.id.startsWith("partner-") &&
+    operation.method.toUpperCase() === "GET" && operation.allowed;
+  const partners = useEndpoint<{ partners: string[] }>("partners", { enabled: selectPartner });
+  const fields = operation.parameters.filter((item) => item.in === "path" || item.in === "query");
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!operation.allowed) return;
+    const form = new FormData(event.currentTarget);
+    const params: Params = {};
+    for (const field of fields) {
+      const value = form.get(field.name);
+      if (typeof value === "string" && value !== "") params[field.name] = value;
+    }
+    const picked = form.get("__partner");
+    const file = form.get("__file");
+    setResult(undefined);
+    setError(undefined);
+    setBusy(true);
+    try {
+      setResult(await execute(operation.id, {
+        params, partnerId: typeof picked === "string" && picked ? picked : undefined,
+        file: file instanceof File ? file : undefined,
+      }));
+    } catch (error) {
+      setError(error instanceof Error ? error : new Error("Запрос не выполнен."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="workspace-grid operation-view">
+    <section className="surface">
+      <div className="surface-head"><h2>{names[operation.id] ?? operation.title}</h2></div>
+      <div className="endpoint-path">
+        <span className={"method method-" + operation.method.toLowerCase()}>{operation.method}</span>
+        <code>{operation.path}</code>
+      </div>
+      {operation.description && <p>{operation.description}</p>}
+      <p className="hint"><strong>Доступ</strong> {permissions[operation.permission] ?? operation.permission}</p>
+      {demo && operation.id.startsWith("partner-") && <p className="hint">
+        Поле <code>{operation.method.toUpperCase() === "POST" ? "partner_upload_token" : "partner_read_token"}</code> в{" "}
+        <code>.local/secrets/api-tokens.json</code> используется на сервере.
+      </p>}
+      {operation.parameters.length > 0 && <details className="catalog-description">
+        <summary>Параметры OpenAPI</summary>
+        <dl>{operation.parameters.map((item) => <div key={item.in + ":" + item.name}>
+          <dt><code>{item.name}</code> · {item.in}{item.required ? " · обязательный" : ""}</dt>
+          <dd>{item.description ?? item.schema?.format ?? item.schema?.type ?? "—"}</dd>
+        </div>)}</dl>
+      </details>}
+      <details className="catalog-description">
+        <summary>Пример запроса</summary><pre className="payload" tabIndex={0}>{operation.example}</pre>
+      </details>
+      <details className="catalog-description">
+        <summary>Ожидаемые ответы</summary>
+        <dl>{operation.responses.map(({ status, description, example }) => (
+          <div key={status}>
+            <dt>HTTP {status}</dt><dd>{description}</dd>
+            {example != null && <dd><pre className="payload" tabIndex={0}>{JSON.stringify(example, null, 2)}</pre></dd>}
+          </div>
+        ))}</dl>
+      </details>
+    </section>
+    <section className="surface">
+      <div className="surface-head"><h2>Выполнить запрос</h2></div>
+      {operation.allowed ? <form onSubmit={(event) => void send(event)}>
+        <div className="toolbar catalog-fields">
+          {fields.map((parameter) => <ParameterInput key={parameter.in + ":" + parameter.name} parameter={parameter} />)}
+          {selectPartner && <label>Партнёр<select name="__partner" required>
+            <option value="">Выберите партнёра</option>
+            {partners.value?.partners.map((id) => <option key={id} value={id}>{id}</option>)}
+          </select></label>}
+          {operation.body === "file" && <label>Файл<input type="file" name="__file" required /></label>}
+        </div>
+        <ErrorNotice error={partners.error} />
+        <button type="submit" className="button primary"
+          disabled={busy || (selectPartner && !partners.value?.partners.length)}>
+          <Icon name="run" />{busy ? "Выполняем…" : "Выполнить запрос"}
+        </button>
+      </form> : <Notice>{user ? "У этой сессии нет доступа к операции." : "Войдите, чтобы выполнить защищённый запрос."}
+        {!user && <button type="button" className="button secondary small" onClick={onLogin}>Войти</button>}
+      </Notice>}
+      {error && <Notice tone="error">
+        {error instanceof BrowserError ? <strong>HTTP {error.status}</strong> : null} {error.message}
+      </Notice>}
+      {result && <div className="api-result">
+        <div className="surface-head subsection-head"><h3>Ответ HTTP {result.status}</h3>
+          <Timing milliseconds={result.db_elapsed_ms} /></div>
+        <pre className="payload" tabIndex={0} aria-label="Тело ответа">{JSON.stringify(result.data, null, 2)}</pre>
+      </div>}
+    </section>
+  </div>;
+}

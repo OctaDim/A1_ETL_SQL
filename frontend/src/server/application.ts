@@ -1,0 +1,494 @@
+import { ensureOrigin, getUser, requireUser } from "./auth.ts";
+import { getConfig } from "./config.ts";
+import { HttpError, json, readRequestJson, record as isRecord } from "./http.ts";
+
+type Access = "public" | "session" | "reports" | "read" | "upload";
+type User = NonNullable<Awaited<ReturnType<typeof getUser>>>;
+type Config = ReturnType<typeof getConfig>;
+type Method = "GET" | "POST";
+
+export interface ParameterSchema {
+  type?: string;
+  format?: string;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  maxLength?: number;
+  anyOf?: ParameterSchema[];
+  default?: unknown;
+}
+
+export interface ApiParameter {
+  name: string;
+  in: string;
+  required?: boolean;
+  description?: string;
+  schema?: ParameterSchema;
+}
+
+interface SchemaOperation {
+  summary?: string;
+  description?: string;
+  parameters?: ApiParameter[];
+  responses?: Record<string, { description?: string }>;
+}
+
+type OpenApi = { paths: Record<string, Record<string, SchemaOperation>> };
+
+interface Operation {
+  method: Method;
+  path: string;
+  title: string;
+  access: Access;
+  outcome: string;
+  sample: unknown;
+}
+
+const PARTNER_FILES = "/api/v1/partner/files";
+const SAMPLE_ID = "0123456789abcdef0123456789abcdef";
+const SAMPLE_PERIOD = { from: "2026-01-01", to: "2026-01-02" };
+const PERIOD_UPLOAD_PROBE = "?from=2000-01-01&to=2000-01-02&limit=1";
+const FILE_METADATA = { file_id: SAMPLE_ID, filename: "calls.csv", state: "processed" };
+const ATTEMPT = { attempt_id: 1, accepted: 1, rejected: 0 };
+const CALL = { call_id: "call-1", subscriber_id: "subscriber-1", duration_sec: 60, cost: "1.20" };
+const FILE_REPORT = { ...ATTEMPT, subscriber_summary: [], reasons: {}, rejections: [] };
+const MAX_JSON_BYTES = 16 * 1024;
+const MULTIPART_OVERHEAD = 64 * 1024;
+const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "trace"]);
+
+const operations: Record<string, Operation> = {
+  health: { method: "GET", path: "/health", title: "Готовность Oracle", access: "public",
+    outcome: "Результат проверки соединения с Oracle.", sample: { ready: 1 } },
+  "phones-best-installment": { method: "GET", path: "/api/v1/phones/best-installment",
+    title: "Лучшая рассрочка", access: "reports", outcome: "Модель с минимальным первоначальным взносом.",
+    sample: { phone_id: 1, initial_payment: "19.90", color_count: 2 } },
+  "usage-daily": { method: "GET", path: "/api/v1/usage/files/daily",
+    title: "Суточная статистика файлов", access: "reports", outcome: "Суточные показатели по файлам.",
+    sample: [{ filename: "usage.csv", unique_subscribers: 100 }] },
+  "table-prefix-count": { method: "GET", path: "/api/v1/tables/prefix-count",
+    title: "Таблицы с префиксами DS и REF", access: "reports", outcome: "Количество таблиц по префиксам.",
+    sample: { ds: 1, ref: 1, total: 2, message: "DS=1; REF=1" } },
+  "calls-summary": { method: "POST", path: "/api/v1/calls/summary",
+    title: "Сводка по CSV", access: "session", outcome: "Сводка по абонентам и отчёт валидации CSV.",
+    sample: { subscriber_summary: [{ subscriber_id: "subscriber-1", successful_calls: 1 }], quality: { rejected: 0 } } },
+  "partner-upload": { method: "POST", path: PARTNER_FILES,
+    title: "Загрузка файла партнёра", access: "upload", outcome: "Запрос принят, назначен идентификатор файла.",
+    sample: { file_id: SAMPLE_ID, state: "pending", upload_complete: true } },
+  "partner-files": { method: "GET", path: PARTNER_FILES,
+    title: "Файлы партнёра", access: "read", outcome: "Список зарегистрированных файлов за период.",
+    sample: [FILE_METADATA] },
+  "partner-file": { method: "GET", path: PARTNER_FILES + "/{file_id}",
+    title: "Карточка файла", access: "read", outcome: "Метаданные файла и попытки обработки.",
+    sample: { ...FILE_METADATA, attempts: [ATTEMPT] } },
+  "partner-file-reports": { method: "GET", path: "/api/v1/partner/file-reports",
+    title: "Отчёты по файлам за период", access: "read", outcome: "Последние отчёты за период или подробный отчёт по указанному файлу.",
+    sample: [ATTEMPT] },
+  "partner-file-report": { method: "GET", path: PARTNER_FILES + "/{file_id}/report",
+    title: "Отчёт о качестве файла", access: "read", outcome: "Сводка, причины и отклонённые строки выбранной попытки.",
+    sample: FILE_REPORT },
+  "partner-file-records": { method: "GET", path: PARTNER_FILES + "/{file_id}/records",
+    title: "Принятые записи файла", access: "read", outcome: "Успешные записи выбранной попытки обработки.",
+    sample: [CALL] },
+  "partner-calls": { method: "GET", path: "/api/v1/partner/calls",
+    title: "Принятые звонки", access: "read", outcome: "Успешные звонки партнёра за период.",
+    sample: [CALL] },
+  "partner-mart": { method: "GET", path: "/api/v1/partner/mart",
+    title: "Витрина звонков", access: "read", outcome: "Актуальные звонки партнёра за выбранный период.",
+    sample: [{ ...CALL, source_file: SAMPLE_ID }] },
+  "partner-history": { method: "GET", path: "/api/v1/partner/history",
+    title: "История корректировок", access: "read", outcome: "Значения до и после корректировки звонка.",
+    sample: [{ call_id: "call-1", previous_values: { cost: "1.00" }, new_values: { cost: "1.20" } }] },
+};
+
+function permits(access: Access, mode: Config["mode"], user: User | null) {
+  const has = (permission: User["permissions"][number]) => user?.permissions.includes(permission) === true;
+  switch (access) {
+    case "public": return true;
+    case "session": return user !== null;
+    case "reports": return mode === "demo" || has("reports.read_all");
+    case "read": return has("reports.read_all") || (!!user?.partnerId && has("partner.read"));
+    case "upload": return !!user?.partnerId && has("partner.upload");
+  }
+}
+
+function permissionName(access: Access, mode: Config["mode"]) {
+  const names: Record<Access, string> = {
+    public: "Вход не требуется",
+    session: "Вход в систему",
+    reports: mode === "demo" ? "Вход не требуется" : "Оператор отчётов",
+    read: "Чтение данных партнёра или оператор отчётов",
+    upload: "Загрузка файлов партнёра",
+  };
+  return names[access];
+}
+
+function serviceUrl(base: string, path: string) {
+  return new URL(path.slice(1), base.endsWith("/") ? base : base + "/");
+}
+
+const serviceFailure = () => new HttpError(502, "Приложение API недоступно или вернуло неожиданный ответ.");
+
+async function requestApplication(config: Config, path: string, init: RequestInit = {}) {
+  try {
+    return await fetch(serviceUrl(config.apiBase, path), {
+      ...init, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw serviceFailure();
+  }
+}
+
+async function readOpenApi(config: Config): Promise<OpenApi> {
+  const response = await requestApplication(config, "/openapi.json");
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw serviceFailure();
+  }
+  const data: unknown = await response.json().catch(() => { throw serviceFailure(); });
+  if (!isRecord(data) || !isRecord(data.paths)) throw serviceFailure();
+  return data as unknown as OpenApi;
+}
+
+let schemaCache: { base: string; expires: number; schema: Promise<OpenApi> } | undefined;
+
+function openApi(config: Config) {
+  if (schemaCache?.base === config.apiBase && Date.now() < schemaCache.expires) return schemaCache.schema;
+  const schema = readOpenApi(config).catch((error: unknown) => {
+    if (schemaCache?.schema === schema) schemaCache = undefined;
+    throw error;
+  });
+  schemaCache = { base: config.apiBase, expires: Date.now() + 30_000, schema };
+  return schema;
+}
+
+function exampleFor(id: string, operation: Operation, parameters: ApiParameter[], mode: Config["mode"], user: User | null) {
+  const url = '"$A1_FRONTEND_URL/api/bff/app/' + id + '"';
+  const origin = ' -H "Origin: $A1_FRONTEND_URL"';
+  const publicAccess = operation.access === "public" || (operation.access === "reports" && mode === "demo");
+  const cookies = publicAccess ? "" : " -b session.cookies";
+  if (id === "calls-summary") return 'curl' + cookies + origin + ' -F "file=@calls.csv" ' + url;
+  if (id === "partner-upload") {
+    return "curl" + cookies + origin + ' -H "Content-Type: application/octet-stream"'
+      + ' -H "X-Filename-UTF8: calls.csv" --data-binary @calls.csv ' + url;
+  }
+  const params: Record<string, string> = {};
+  for (const parameter of parameters) {
+    if (parameter.in === "path" && parameter.name === "file_id") params.file_id = SAMPLE_ID;
+    if (parameter.in === "query" && parameter.required && Object.hasOwn(SAMPLE_PERIOD, parameter.name)) {
+      params[parameter.name] = SAMPLE_PERIOD[parameter.name as keyof typeof SAMPLE_PERIOD];
+    }
+  }
+  const partnerId = operation.access === "read" && user?.permissions.includes("reports.read_all") ? "supplier" : undefined;
+  return 'curl' + cookies + origin + ' -H "Content-Type: application/json" --data '
+    + "'" + JSON.stringify({ params, partnerId }) + "' " + url;
+}
+
+export function buildCatalogue(spec: OpenApi, mode: Config["mode"], user: User | null) {
+  return Object.entries(spec.paths).flatMap(([path, methods]) =>
+    Object.entries(methods).filter(([method, schema]) => HTTP_METHODS.has(method) && isRecord(schema))
+      .map(([method, schema]) => {
+        const upperMethod = method.toUpperCase();
+        const known = Object.entries(operations).find(([, operation]) =>
+          operation.path === path && operation.method === upperMethod);
+        const [id, operation] = known ?? [];
+        const parameters = [...(schema.parameters ?? [])];
+        const responses = Object.entries(schema.responses ?? {}).map(([status, value]) => ({
+          status,
+          description: operation && status.startsWith("2") ? operation.outcome : value.description ?? "Ответ API",
+          example: operation && status.startsWith("2")
+            ? { data: operation.sample, db_elapsed_ms: id === "calls-summary" ? null : 0 } : undefined,
+        }));
+        if (id === "partner-upload") {
+          parameters.push({
+            name: "X-Filename", in: "header", required: false, schema: { type: "string" },
+            description: "Имя исходного файла. BFF заполняет заголовок по выбранному файлу.",
+          }, {
+            name: "X-Filename-UTF8", in: "header", required: false, schema: { type: "string" },
+            description: "Процентно-кодированное имя для UTF-8. BFF передаёт его автоматически.",
+          });
+          responses.push({
+            status: "202", description: "Принят неполный файл или отложена регистрация.",
+            example: { data: { file_id: SAMPLE_ID, state: "queued" }, db_elapsed_ms: null },
+          });
+        }
+        if (operation?.method === "POST") {
+          responses.push({ status: "413", description: "Превышен допустимый размер файла.", example: undefined });
+        }
+        if (operation && (operation.access !== "public" && !(operation.access === "reports" && mode === "demo"))) {
+          responses.push({ status: "401", description: "Требуется вход в веб-интерфейс.", example: undefined });
+          if (operation.access !== "session") {
+            responses.push({ status: "403", description: "Недостаточно прав.", example: undefined });
+          }
+        }
+        return {
+          id: id ?? "openapi-" + method + "-" + encodeURIComponent(path),
+          method: upperMethod,
+          path,
+          title: operation?.title ?? schema.summary ?? path,
+          description: schema.description ?? operation?.outcome,
+          parameters,
+          body: operation?.method === "POST" ? "file" : null,
+          responses,
+          permission: operation ? permissionName(operation.access, mode) : "Требуется настройка прав",
+          example: operation && id ? exampleFor(id, operation, parameters, mode, user) : upperMethod + " " + path,
+          allowed: !!operation && permits(operation.access, mode, user),
+        };
+      })
+  );
+}
+
+export async function applicationCatalogue(request: Request) {
+  const config = getConfig();
+  const user = await getUser(request);
+  return json({ operations: buildCatalogue(await openApi(config), config.mode, user) });
+}
+
+function lengthGuard(request: Request, max: number) {
+  const length = request.headers.get("content-length");
+  if (length !== null && Number(length) > max) throw new HttpError(413, "Превышен допустимый размер запроса.");
+}
+
+async function boundedBody(request: Request, max: number) {
+  lengthGuard(request, max);
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (reader) {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > max) {
+          await reader.cancel();
+          throw new HttpError(413, "Превышен допустимый размер запроса.");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+function invalidInput() {
+  return new HttpError(422, "Проверьте параметры запроса.");
+}
+
+export function prepareParameters(path: string, declarations: ApiParameter[], values: unknown) {
+  if (!isRecord(values)) throw invalidInput();
+  const supported = declarations.filter(({ in: location }) => location === "path" || location === "query");
+  const allowed = new Set(supported.map(({ name }) => name));
+  if (Object.keys(values).some((key) => !allowed.has(key))) throw invalidInput();
+  const query = new URLSearchParams();
+  for (const parameter of supported) {
+    const value = Object.hasOwn(values, parameter.name) ? values[parameter.name] : undefined;
+    if (value === undefined || value === "") {
+      if (parameter.required) throw invalidInput();
+      continue;
+    }
+    if (typeof value !== "string" || value.length > 512) throw invalidInput();
+    const schema = parameter.schema?.anyOf?.find(({ type }) => type !== "null") ?? parameter.schema;
+    if (schema?.type === "integer") {
+      const numeric = Number(value);
+      if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(numeric)
+        || (schema.minimum !== undefined && numeric < schema.minimum)
+        || (schema.maximum !== undefined && numeric > schema.maximum)) throw invalidInput();
+    }
+    if (schema?.format === "date") {
+      const date = new Date(value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.valueOf())
+        || date.toISOString().slice(0, 10) !== value) throw invalidInput();
+    }
+    if (schema?.pattern && !new RegExp(schema.pattern, "u").test(value)) throw invalidInput();
+    if (schema?.maxLength !== undefined && Array.from(value).length > schema.maxLength) throw invalidInput();
+    if (parameter.in === "path") path = path.replace("{" + parameter.name + "}", encodeURIComponent(value));
+    else query.set(parameter.name, value);
+  }
+  if (path.includes("{")) throw invalidInput();
+  const from = query.get("from");
+  const to = query.get("to");
+  if (from && to && from >= to) throw invalidInput();
+  return query.size > 0 ? path + "?" + query.toString() : path;
+}
+
+async function readJsonRequest(request: Request): Promise<{ params: unknown; partnerId?: string }> {
+  lengthGuard(request, MAX_JSON_BYTES);
+  const data = await readRequestJson(request, MAX_JSON_BYTES);
+  if (!isRecord(data) || Object.keys(data).some((key) => key !== "params" && key !== "partnerId")
+    || (data.partnerId !== undefined && typeof data.partnerId !== "string")) throw invalidInput();
+  return { params: data.params ?? {}, partnerId: data.partnerId as string | undefined };
+}
+
+function uploadSizeLimit(access: Access): number {
+  const uploadLimit = Number(process.env.A1_MAX_UPLOAD_BYTES ?? 8 * 1024 * 1024);
+  if (!Number.isSafeInteger(uploadLimit) || uploadLimit < 1 || uploadLimit > Number.MAX_SAFE_INTEGER - MULTIPART_OVERHEAD) {
+    throw new HttpError(500, "Некорректный лимит загрузки на сервере.");
+  }
+  return access === "upload" ? uploadLimit : Math.min(1024 * 1024, uploadLimit);
+}
+
+async function readFileRequest(request: Request, access: Access) {
+  const type = request.headers.get("content-type");
+  if (!type?.toLowerCase().startsWith("multipart/form-data;")) {
+    throw new HttpError(422, "Выберите файл.");
+  }
+  const limit = uploadSizeLimit(access);
+  const body = await boundedBody(request, limit + MULTIPART_OVERHEAD);
+  const form = await new Response(body, { headers: { "content-type": type } }).formData().catch(() => {
+    throw new HttpError(422, "Не удалось прочитать файл.");
+  });
+  const files = form.getAll("file");
+  const file = files[0];
+  if (files.length !== 1 || !(file instanceof File)) throw new HttpError(422, "Выберите файл.");
+  if (file.size > limit) throw new HttpError(413, "Превышен допустимый размер файла.");
+  const selected = form.get("partnerId");
+  if (selected !== null && typeof selected !== "string") throw invalidInput();
+  return { file, partnerId: selected ?? undefined };
+}
+
+function setFilename(headers: Headers, source: string): void {
+  const name = Array.from(source).slice(0, 255).join("").trim() || "upload";
+  if (/^[ -~]+$/.test(name)) {
+    headers.set("x-filename", name);
+  } else {
+    headers.set("x-filename", "upload");
+    headers.set("x-filename-utf8", encodeURIComponent(name.toWellFormed()));
+  }
+}
+
+function relayUpload(request: Request, headers: Headers): BodyInit {
+  const limit = uploadSizeLimit("upload");
+  const length = request.headers.get("content-length");
+  if (length !== null) {
+    if (!/^\d{1,16}$/.test(length)) throw invalidInput();
+    lengthGuard(request, limit);
+    headers.set("content-length", length);
+  }
+  const encoded = request.headers.get("x-filename-utf8") ?? "upload";
+  if (encoded.length > 4096) throw invalidInput();
+  let filename: string;
+  try {
+    filename = decodeURIComponent(encoded);
+  } catch {
+    throw invalidInput();
+  }
+  setFilename(headers, filename);
+  if (!request.body) return new Blob();
+
+  let remaining = limit + 1;
+  // The extra byte lets FastAPI reject an oversized chunked upload instead of keeping it as partial.
+  return request.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      const size = Math.min(remaining, chunk.byteLength);
+      if (size) controller.enqueue(chunk.subarray(0, size));
+      remaining -= size;
+      if (!remaining) controller.terminate();
+    },
+  }));
+}
+
+function partnerSelection(config: Config, user: User | null, access: Access, selected?: string) {
+  if (access !== "read" && access !== "upload") return undefined;
+  const operator = access === "read" && user?.permissions.includes("reports.read_all");
+  const partner = operator ? selected : user?.partnerId;
+  if (!operator && selected && selected !== partner) {
+    throw new HttpError(403, "Доступ к этому партнёру запрещён.");
+  }
+  if (!partner || !Object.hasOwn(config.partners, partner)) {
+    throw new HttpError(422, "Выберите партнёра из списка.");
+  }
+  const { readToken, uploadToken } = config.partners[partner];
+  const token = access === "upload" ? uploadToken : readToken;
+  if (!token) throw new HttpError(403, "Операция недоступна для выбранного партнёра.");
+  return { partner, token, readToken };
+}
+
+function partnerHeaders(partner: string, token: string) {
+  return { authorization: "Bearer " + token, "x-a1-expected-partner": partner };
+}
+
+async function verifyUploadTarget(config: Config, scope: { partner: string; readToken: string }) {
+  const response = await requestApplication(config, PARTNER_FILES + PERIOD_UPLOAD_PROBE, {
+    headers: partnerHeaders(scope.partner, scope.readToken),
+  });
+  const verified = response.ok && response.headers.get("x-a1-partner") === scope.partner;
+  await response.body?.cancel();
+  if (!verified) throw new HttpError(502, "API не подтвердил область загрузки.");
+}
+
+const apiErrors: Record<number, string> = {
+  400: "API отклонил запрос.",
+  401: "API не подтвердил учётные данные.",
+  403: "API отклонил доступ.",
+  404: "Запись не найдена.",
+  409: "Запрос конфликтует с текущим состоянием.",
+  413: "Превышен допустимый размер файла.",
+  422: "API отклонил параметры запроса.",
+  429: "Слишком много запросов. Повторите позже.",
+  503: "API временно недоступен.",
+};
+
+export async function applicationOperation(request: Request, id: string) {
+  if (!Object.hasOwn(operations, id)) throw new HttpError(404, "Операция недоступна.");
+  const operation = operations[id];
+  const config = getConfig();
+  let user: User | null = null;
+  if (operation.access !== "public" && !(operation.access === "reports" && config.mode === "demo")) {
+    user = await requireUser(request);
+    if (!permits(operation.access, config.mode, user)) {
+      throw new HttpError(403, "Недостаточно прав для выполнения запроса.");
+    }
+  }
+  ensureOrigin(request);
+
+  const headers = new Headers({ accept: "application/json" });
+  let path = operation.path;
+  let body: BodyInit | undefined;
+  let selected: string | undefined;
+  const stream = operation.access === "upload" &&
+    request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/octet-stream";
+  if (operation.method === "GET") {
+    const input = await readJsonRequest(request);
+    const schema = (await openApi(config)).paths[path]?.get;
+    if (!schema) throw serviceFailure();
+    path = prepareParameters(path, schema.parameters ?? [], input.params);
+    selected = input.partnerId;
+  } else {
+    headers.set("content-type", operation.access === "upload" ? "application/octet-stream" : "text/csv");
+    if (!stream) {
+      const input = await readFileRequest(request, operation.access);
+      body = input.file;
+      selected = input.partnerId;
+      if (operation.access === "upload") setFilename(headers, input.file.name);
+    }
+  }
+
+  const scope = partnerSelection(config, user, operation.access, selected);
+  if (scope) {
+    if (operation.access === "upload") await verifyUploadTarget(config, scope);
+    for (const [name, value] of Object.entries(partnerHeaders(scope.partner, scope.token))) headers.set(name, value);
+  }
+  if (stream) body = relayUpload(request, headers);
+  const init = { method: operation.method, headers, body, ...(stream ? { duplex: "half" } : {}) };
+  const response = await requestApplication(config, path, init);
+  if (!response.ok) {
+    await response.body?.cancel();
+    const message = apiErrors[response.status];
+    throw message ? new HttpError(response.status, message) : serviceFailure();
+  }
+  if (scope && response.headers.get("x-a1-partner") !== scope.partner) {
+    await response.body?.cancel();
+    throw serviceFailure();
+  }
+  const payload: unknown = await response.json().catch(() => { throw serviceFailure(); });
+  if (!isRecord(payload) || !Object.hasOwn(payload, "data")) throw serviceFailure();
+  return json(payload, response.status);
+}

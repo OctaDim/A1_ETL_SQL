@@ -1,0 +1,217 @@
+import { strict as assert } from "node:assert";
+import { createHash, randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
+import { createConnection } from "node:net";
+import { once } from "node:events";
+import { chromium } from "playwright";
+
+const web = new URL(process.env.A1_TEST_WEB_URL ?? "http://127.0.0.1:3000");
+if (web.protocol !== "http:" || web.hostname !== "127.0.0.1" || web.pathname !== "/") {
+  throw new Error("Браузерная проверка ожидает адрес локального демостенда на 127.0.0.1.");
+}
+
+const origin = web.origin;
+let stage = "запуск браузера";
+const privateValues = [];
+const bff = "/api/bff/";
+let browser;
+try {
+  browser = await chromium.launch();
+  const page = await browser.newPage({ baseURL: origin, timezoneId: "Europe/Minsk" });
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Тестовые учётные данные" }).click();
+  await page.getByRole("heading", { name: "Вход во frontend" }).waitFor();
+  await page.getByRole("heading", { name: "Вход в Airflow" }).waitFor();
+
+  const demo = await page.request.get(bff + "demo");
+  assert.equal(demo.status(), 200);
+  assert.match(demo.headers()["cache-control"], /no-store/);
+  const demoCredentials = await demo.json();
+  const allAccounts = [...demoCredentials.frontend, ...demoCredentials.airflow];
+  privateValues.push(...allAccounts.map((account) => account.password));
+  const credentials = Object.fromEntries(demoCredentials.frontend.map((entry) => [entry.login, entry.password]));
+  const headers = { Origin: origin };
+
+  async function login(name, fromDemo = false) {
+    const top = page.locator("header");
+    if (await top.getByRole("button", { name: "Выйти" }).isVisible()) {
+      await top.getByRole("button", { name: "Выйти" }).click();
+      await top.getByRole("button", { name: "Войти", exact: true }).waitFor();
+    }
+    if (fromDemo) {
+      await page.getByRole("table", { name: "Вход во frontend" })
+        .locator("tr", { has: page.getByText(name, { exact: true }) })
+        .getByRole("button", { name: "Войти", exact: true }).click();
+    } else {
+      await top.getByRole("button", { name: "Войти", exact: true }).click();
+    }
+    const form = page.getByRole("dialog", { name: "Вход в A1 ETL SQL" });
+    if (!fromDemo) {
+      await form.getByLabel("Логин").fill(name);
+      await form.getByLabel("Пароль").fill(credentials[name]);
+    }
+    await form.getByRole("button", { name: "Войти", exact: true }).click();
+    await top.getByText(name, { exact: true }).waitFor();
+  }
+
+  const tag = randomUUID().replaceAll("-", "").slice(0, 12);
+  const filename = `начисления-${tag}.csv`;
+  const subscriber = `demo-subscriber-${tag}`;
+  const firstCall = `demo-call-${tag}`;
+  const csv = Buffer.from("call_id,subscriber_id,start_time,duration_sec,cost,status\n" +
+    `${firstCall},${subscriber},2026-11-01T12:00:00,60,2.50,completed\n` +
+    `invalid-${tag},${subscriber},2026-11-01T12:01:00,-1,1,completed\n`);
+  const file = { name: filename, mimeType: "text/csv", buffer: csv };
+  const csvCheck = () => page.request.post(bff + "app/calls-summary", { headers, multipart: { file } });
+  stage = "публичный Health, каталог и закрытая сводка";
+  const health = await page.request.post(bff + "app/health", { headers, data: { params: {} } });
+  assert.equal(health.status(), 200);
+  assert.equal(typeof (await health.json()).db_elapsed_ms, "number");
+  const listing = await page.request.get(bff + "catalog");
+  assert.equal(listing.status(), 200);
+  const { operations } = await listing.json();
+  assert.equal(operations.length, 14);
+  assert.equal(operations.find(({ id }) => id === "calls-summary")?.allowed, false);
+  assert.equal((await csvCheck()).status(), 401);
+  assert.equal((await page.request.get(bff + "demo", { headers: { "X-Forwarded-Host": "example.test" } })).status(), 404);
+
+  stage = "вход с демовкладки и загрузка через браузер";
+  await login("partner-a", true);
+  assert.equal((await csvCheck()).status(), 200);
+  await page.getByRole("tab", { name: "Партнёры" }).click();
+  await page.getByLabel("Файл для ETL").setInputFiles(file);
+  const intake = page.waitForResponse((response) =>
+    response.request().method() === "POST" && response.url().endsWith("/api/bff/app/partner-upload"));
+  await page.getByRole("button", { name: "Загрузить файл", exact: true }).click();
+  const intakeResponse = await intake;
+  assert.ok([201, 202].includes(intakeResponse.status()));
+  const receipt = (await intakeResponse.json()).data;
+  assert.match(receipt.file_id, /^[a-f0-9]{32}$/);
+  const detail = (partnerId) => page.request.post(bff + "app/partner-file", {
+    headers, data: { params: { file_id: receipt.file_id }, partnerId },
+  });
+
+  stage = "обрыв потоковой загрузки";
+  const partialName = "broken-" + tag + ".csv";
+  const fragment = Buffer.from("call_id,subscriber_id,start_time,duration_sec,cost,status\n" +
+    `broken-${tag},${subscriber},2026-11-01T12:10:00,30,1.00,completed\n`);
+  const cookie = (await page.context().cookies(origin + "/api/bff")).find(({ name }) => name === "a1_session");
+  assert.ok(cookie);
+  privateValues.push(cookie.value);
+  const connection = createConnection({ host: web.hostname, port: Number(web.port || 80) });
+  connection.on("error", () => undefined);
+  await once(connection, "connect");
+  const uploadHeaders = [
+    "POST /api/bff/app/partner-upload HTTP/1.1",
+    "Host: " + web.host, "Origin: " + origin,
+    "Cookie: " + cookie.name + "=" + cookie.value,
+    "Content-Type: application/octet-stream", "X-Filename-UTF8: " + partialName,
+    "Content-Length: " + (fragment.length + 128), "Connection: close", "", "",
+  ].join("\r\n");
+  connection.write(Buffer.concat([Buffer.from(uploadHeaders), fragment]));
+  await setTimeout(3500);
+  connection.destroy();
+  let partial;
+  for (let attempt = 0; attempt < 20 && !partial; attempt++) {
+    const listed = await page.request.post(bff + "app/partner-files", {
+      headers, data: { params: { from: "2026-01-01", to: "2099-01-01", limit: "100" } },
+    });
+    assert.equal(listed.status(), 200);
+    partial = (await listed.json()).data.find(({ filename }) => filename === partialName);
+    if (!partial) await setTimeout(500);
+  }
+  assert.ok(partial && (partial.upload_complete === false || Number(partial.upload_complete) === 0));
+  assert.equal(partial.byte_count, fragment.length);
+
+  stage = "проверка чужого файла и операторских прав";
+  await login("partner-b");
+  assert.equal((await detail()).status(), 404);
+  assert.equal((await detail("local-demo")).status(), 403);
+  await login("operator-read");
+  const partners = await page.request.get(bff + "partners");
+  assert.deepEqual(new Set((await partners.json()).partners), new Set(["local-demo", "local-demo-b"]));
+  const owned = await detail("local-demo");
+  assert.equal(owned.status(), 200);
+  const ownedFile = (await owned.json()).data;
+  assert.equal(ownedFile.filename, filename);
+  assert.equal(ownedFile.checksum, createHash("sha256").update(csv).digest("hex"));
+  assert.equal((await detail("local-demo-b")).status(), 404);
+  const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
+  assert.equal(forbidden.status(), 403);
+  const session = await (await page.request.get(bff + "session")).json();
+  const airflowUiAccount = demoCredentials.airflow[0];
+  const airflowUiToken = await page.request.post(new URL("/auth/token", session.links.airflow).href, {
+    data: { username: airflowUiAccount.login, password: airflowUiAccount.password },
+  });
+  assert.equal(airflowUiToken.status(), 201);
+  await airflowUiToken.dispose();
+
+  stage = "подтверждение, запуск и состояние очереди";
+  await login("operator-trigger");
+  assert.equal((await page.request.get(bff + "airflow/runs")).status(), 403);
+  await page.getByRole("tab", { name: "ETL", exact: true }).click();
+  await page.getByRole("button", { name: "Запустить обработку сейчас" }).click();
+  const started = page.waitForResponse((response) =>
+    response.request().method() === "POST" && response.url().endsWith("/api/bff/airflow/runs"));
+  await page.getByRole("button", { name: "Подтвердить запуск" }).click();
+  const trigger = await started;
+  assert.equal(trigger.status(), 201);
+  const runId = (await trigger.json()).id;
+  assert.match(runId, /^manual__bff_[a-f0-9]{32}$/);
+  const retry = await page.request.post(bff + "airflow/runs", { headers, data: trigger.request().postDataJSON() });
+  assert.equal(retry.status(), 201);
+  assert.equal((await retry.json()).id, runId);
+  const runPath = bff + "airflow/runs/" + encodeURIComponent(runId);
+  let state;
+  for (let tryNumber = 0; tryNumber < 90; tryNumber++) {
+    const response = await page.request.get(runPath);
+    assert.equal(response.status(), 200);
+    state = (await response.json()).state;
+    assert.notEqual(state, "failed");
+    if (state === "success") break;
+    await setTimeout(2000);
+  }
+  assert.equal(state, "success");
+  assert.equal((await page.request.get(runPath + "/tasks")).status(), 403);
+
+  stage = "шаги и попытки DAG";
+  await login("operator-read");
+  await page.getByRole("button", { name: runId, exact: true }).click();
+  await page.getByRole("button", { name: "process_files", exact: true }).click();
+  const tries = await page.request.get(runPath + "/tasks/process_files/tries");
+  assert.equal(tries.status(), 200);
+  const [attempt] = (await tries.json()).tries;
+  assert.ok(attempt.tryNumber >= 1);
+  const logs = await page.request.get(runPath + "/tasks/process_files/logs?tryNumber=" + attempt.tryNumber);
+  assert.equal(logs.status(), 200);
+  assert.ok(Array.isArray((await logs.json()).messages));
+
+  stage = "отчёт по файлу после ETL";
+  await login("partner-a");
+  await page.getByRole("button", { name: filename, exact: true }).click();
+  const report = page.getByRole("region", { name: "Отчёт по файлу" });
+  await report.getByRole("heading", { name: "Качество данных" }).waitFor();
+  await report.getByRole("table", { name: "Принятые записи" }).getByText(firstCall, { exact: true }).waitFor();
+  await report.getByRole("table", { name: "Отклонённые строки" }).waitFor();
+  const quality = await page.request.post(bff + "app/partner-file-report", {
+    headers, data: { params: { file_id: receipt.file_id } },
+  });
+  assert.equal(quality.status(), 200);
+  const payload = (await quality.json()).data;
+  assert.equal(payload.accepted, 1);
+  assert.equal(payload.rejected, 1);
+  assert.ok(Object.keys(payload.reasons).length > 0);
+  const partialQuality = await page.request.post(bff + "app/partner-file-report", {
+    headers, data: { params: { file_id: partial.file_id } },
+  });
+  assert.equal(partialQuality.status(), 200);
+  assert.equal((await partialQuality.json()).data.accepted, 1);
+  console.log("PASS браузер: вход, CSV, обрыв загрузки, изоляция, ручной DAG, статус и отчёт Oracle");
+} catch (error) {
+  let message = error instanceof Error ? error.message : "";
+  for (const value of privateValues) message = message.replaceAll(value, "[redacted]");
+  console.error(`Ошибка браузерной проверки (${stage}): ${message.slice(0, 550)}`);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+}

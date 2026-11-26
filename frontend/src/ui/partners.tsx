@@ -1,0 +1,224 @@
+import { useState, type FormEvent } from "react";
+import { defaultDateRange, formatTime } from "./calendar";
+import { can, execute, type AppResult, type Params, type User } from "./client";
+import { DateFilter, ErrorNotice, Icon, Notice, Pager, Status, Table, Timing, type Column } from "./components";
+import { callColumns, FileDetail, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
+import { useEndpoint, useOperation } from "./query";
+
+type UploadReceipt = { file_id: string; state: string; upload_complete?: boolean };
+
+function UploadForm({ onReceived, demo }: {
+  onReceived: (receipt: AppResult<UploadReceipt>, filename: string) => void; demo: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error>();
+
+  async function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const file = new FormData(form).get("file");
+    if (!(file instanceof File) || !file.name) return;
+    setError(undefined);
+    setBusy(true);
+    try {
+      const result = await execute<UploadReceipt>("partner-upload", { file });
+      onReceived(result, file.name);
+      form.reset();
+    } catch (error) {
+      setError(error instanceof Error ? error : new Error("Загрузить файл не удалось."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="surface upload-panel">
+    <div className="surface-head"><h2>Новая загрузка</h2></div>
+    <form className="upload-form" onSubmit={(event) => void upload(event)}>
+      <label>Файл для ETL<input type="file" name="file" required /></label>
+      <button className="button primary" type="submit" disabled={busy}>
+        <Icon name="upload" />{busy ? "Отправляем…" : "Загрузить файл"}
+      </button>
+    </form>
+    <p className="hint">ETL проверит формат и содержимое после приёма файла.</p>
+    {demo && <p className="hint">Поле <code>partner_upload_token</code> в <code>.local/secrets/api-tokens.json</code> задаёт серверный токен загрузки.</p>}
+    <ErrorNotice error={error} />
+  </section>;
+}
+
+function fileColumns(onSelect: (id: string) => void): Column<FileRow>[] {
+  return [
+    { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.file_id)}>
+      {row.filename}<Icon name="chevron" />
+    </button> },
+    { label: "Получен", cell: (row) => formatTime(row.received_at) },
+    { label: "Статус", cell: (row) => <Status value={row.state} /> },
+    { label: "Попытка", numeric: true, cell: (row) => row.latest_attempt ?? "—" },
+    { label: "Размер, Б", numeric: true, cell: (row) => row.byte_count },
+  ];
+}
+
+export function Partners({ user, demo }: { user: User; demo: boolean }) {
+  const [range, setRange] = useState(defaultDateRange);
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState<string>();
+  const [receipt, setReceipt] = useState<{ result: AppResult<UploadReceipt>; filename: string }>();
+  const mayRead = can(user, "partner.read");
+  const files = useOperation<FileRow[]>("partner-files", {
+    ...range, limit: String(PAGE_SIZE), offset: String(offset),
+  }, { revision, enabled: mayRead });
+
+  return <div className="workspace-grid">
+    {can(user, "partner.upload") && <UploadForm demo={demo} onReceived={(result, filename) => {
+      setReceipt({ result, filename });
+      setOffset(0);
+      setRevision((current) => current + 1);
+    }} />}
+    {receipt && <Notice tone={receipt.result.data.upload_complete === false ? "warning" : "success"}>
+      <div><strong>{receipt.result.data.upload_complete === false ? "Принята часть файла" : "Файл принят"}</strong> <span>{receipt.filename}</span><br />
+        ID <code>{receipt.result.data.file_id}</code></div>
+      <Status value={receipt.result.data.state} /><span>HTTP {receipt.result.status}</span>
+      <Timing milliseconds={receipt.result.db_elapsed_ms} />
+      {mayRead && <button className="button small secondary" type="button"
+        onClick={() => setSelected(receipt.result.data.file_id)}>Открыть файл</button>}
+    </Notice>}
+    {mayRead && <section className="surface">
+      <div className="surface-head">
+        <div><h2>Загрузки партнёра</h2>{user.partnerId && <code className="context-code">{user.partnerId}</code>}</div>
+        <div className="actions"><Timing milliseconds={files.value?.db_elapsed_ms} />
+          <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
+            <Icon name="refresh" />Обновить
+          </button>
+        </div>
+      </div>
+      {demo && <p className="hint">Поле <code>partner_read_token</code> в <code>.local/secrets/api-tokens.json</code> задаёт серверный токен чтения. Для работы в браузере используется ваша сессия.</p>}
+      <DateFilter value={range} onChange={(next) => { setRange(next); setOffset(0); }} />
+      {files.loading && <Notice>Загружаем файлы партнёра…</Notice>}
+      <ErrorNotice error={files.error} onRetry={() => setRevision((value) => value + 1)} />
+      {files.value && <>
+        <Table label="Загрузки партнёра" rows={files.value.data} rowKey={(row) => row.file_id} columns={fileColumns(setSelected)} />
+        <Pager size={PAGE_SIZE} offset={offset} count={files.value.data.length} onChange={setOffset} />
+      </>}
+    </section>}
+    {mayRead && selected && <FileDetail key={selected} id={selected} onClose={() => setSelected(undefined)}
+      received={selected === receipt?.result.data.file_id && receipt.result.data.state === "queued"} />}
+  </div>;
+}
+
+type MartRow = CallRow & { id: number; status: string; source_file: string };
+type HistoryRow = {
+  id: number; call_id: string; start_time: string; edited: string | null; created: string;
+  source_file: string; previous_values: unknown; new_values: unknown;
+};
+
+const views = {
+  files: { operation: "partner-files", title: "Файлы" },
+  attempts: { operation: "partner-file-reports", title: "Попытки и качество" },
+  calls: { operation: "partner-calls", title: "Успешные записи" },
+  mart: { operation: "partner-mart", title: "Витрина начислений" },
+  history: { operation: "partner-history", title: "История корректировок" },
+};
+
+type View = keyof typeof views;
+type ReportRow = FileRow | AttemptRow | CallRow | MartRow | HistoryRow;
+
+function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => void) {
+  const label = views[view].title;
+  switch (view) {
+    case "files":
+      return <Table label={label} rows={rows as FileRow[]} rowKey={(row) => row.file_id} columns={fileColumns(onSelect)} />;
+    case "attempts":
+      return <Table label={label} rows={rows as AttemptRow[]} rowKey={(row) => row.attempt_id} columns={[
+        { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.file_id)}>
+          <code className="id">{row.file_id}</code><Icon name="chevron" />
+        </button> },
+        { label: "Попытка", cell: (row) => row.attempt_id },
+        { label: "Статус", cell: (row) => <Status value={row.state} /> },
+        { label: "Прочитано", numeric: true, cell: (row) => row.rows_read },
+        { label: "Принято", numeric: true, cell: (row) => row.accepted },
+        { label: "Отклонено", numeric: true, cell: (row) => row.rejected },
+      ]} />;
+    case "calls":
+      return <Table label={label} rows={rows as CallRow[]} rowKey={(row) => String(row.file_id) + ":" + row.line_number}
+        columns={[...callColumns, { label: "Файл", cell: (row) => row.file_id ? (
+          <button type="button" className="text-button" onClick={() => { if (row.file_id) onSelect(row.file_id); }}>Открыть файл</button>
+        ) : "—" }]} />;
+    case "mart":
+      return <Table label={label} rows={rows as MartRow[]} rowKey={(row) => row.id} columns={[
+        ...callColumns, { label: "Статус", cell: (row) => <Status value={row.status} /> },
+        { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.source_file)}>Открыть файл</button> },
+      ]} />;
+    case "history":
+      return <Table label={label} rows={rows as HistoryRow[]} rowKey={(row) => row.id} columns={[
+        { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
+        { label: "Начало", cell: (row) => formatTime(row.start_time) },
+        { label: "Дата изменения", cell: (row) => formatTime(row.edited ?? row.created) },
+        { label: "Корректировка", cell: (row) => <details className="inline-details">
+          <summary>Показать изменения</summary>
+          <p>До изменения</p><pre>{JSON.stringify(row.previous_values, null, 2)}</pre>
+          <p>После изменения</p><pre>{JSON.stringify(row.new_values, null, 2)}</pre>
+        </details> },
+        { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.source_file)}>Открыть файл</button> },
+      ]} />;
+  }
+}
+
+export function ReportBrowser() {
+  const partners = useEndpoint<{ partners: string[] }>("partners");
+  const [chosen, setChosen] = useState("");
+  const partnerId = chosen || partners.value?.partners[0];
+  const [view, setView] = useState<View>("files");
+  const [range, setRange] = useState(defaultDateRange);
+  const [filter, setFilter] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState<string>();
+  const field = view === "calls" || view === "mart" ? "subscriber_id" : view === "history" ? "call_id" : null;
+  const params: Params = {
+    ...range, limit: String(PAGE_SIZE), offset: String(offset), ...(field && filter ? { [field]: filter } : {}),
+  };
+  const report = useOperation<ReportRow[]>(views[view].operation, params, { partnerId, enabled: Boolean(partnerId), revision });
+
+  return <>
+    <section className="surface">
+      <div className="surface-head"><h2>Отчёты партнёров</h2><div className="actions">
+        <Timing milliseconds={report.value?.db_elapsed_ms} />
+        <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
+          <Icon name="refresh" />Обновить
+        </button>
+      </div></div>
+      {partners.loading && <Notice>Загружаем список партнёров…</Notice>}
+      <ErrorNotice error={partners.error} />
+      {partners.value && partners.value.partners.length === 0 && <Notice>Партнёры не настроены.</Notice>}
+      {partnerId && <>
+        <div className="toolbar report-selectors">
+          <label>Партнёр<select value={partnerId} onChange={(event) => {
+            setChosen(event.target.value); setOffset(0); setSelected(undefined);
+          }}>
+            {partners.value?.partners.map((id) => <option value={id} key={id}>{id}</option>)}
+          </select></label>
+          <label>Отчёт<select value={view} onChange={(event) => {
+            setView(event.target.value as View); setFilter(""); setOffset(0); setSelected(undefined);
+          }}>
+            {(Object.keys(views) as View[]).map((item) => <option value={item} key={item}>{views[item].title}</option>)}
+          </select></label>
+        </div>
+        <DateFilter key={view} value={range} onChange={(next, data) => {
+          setRange(next); setFilter(String(data.get("reportFilter") ?? "").trim()); setOffset(0);
+        }}>
+          {field && <label>{field === "call_id" ? "ID вызова" : "ID абонента"}
+            <input type="search" name="reportFilter" maxLength={128} />
+          </label>}
+        </DateFilter>
+        {report.loading && <Notice>Загружаем отчёт…</Notice>}
+        <ErrorNotice error={report.error} onRetry={() => setRevision((value) => value + 1)} />
+        {report.value && <>
+          {reportTable(view, report.value.data, setSelected)}
+          <Pager offset={offset} size={PAGE_SIZE} count={report.value.data.length} onChange={setOffset} />
+        </>}
+      </>}
+    </section>
+    {partnerId && selected && <FileDetail key={partnerId + ":" + selected} id={selected} partnerId={partnerId}
+      onClose={() => setSelected(undefined)} />}
+  </>;
+}

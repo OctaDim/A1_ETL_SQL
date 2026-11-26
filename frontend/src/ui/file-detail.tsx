@@ -1,0 +1,186 @@
+import { useState } from "react";
+import { formatTime } from "./calendar";
+import { BrowserError } from "./client";
+import { DetailHeading, ErrorNotice, Notice, Pager, Status, Table, Timing, type Column } from "./components";
+import { useOperation } from "./query";
+
+export const PAGE_SIZE = 20;
+
+type Money = string;
+
+export type FileRow = {
+  file_id: string; filename: string; received_at: string; state: string; byte_count: number;
+  upload_complete: boolean | number; latest_attempt: number | null;
+};
+
+export type AttemptRow = {
+  attempt_id: number; file_id: string; mode_name: string; state: string;
+  rows_read: number; accepted: number; rejected: number; changed: number;
+  file_error: string | null; duplicate_of: string | null; created: string;
+};
+
+type FileDetails = FileRow & { attempts: AttemptRow[] };
+type Subscriber = { subscriber_id: string; successful_calls: number; duration_sec: number; cost: Money };
+type Rejection = { line_number: number; call_id: string | null; reason: string };
+
+export type CallRow = {
+  line_number: number; call_id: string; subscriber_id: string; start_time: string;
+  duration_sec: number; cost: Money; status?: string; file_id?: string;
+};
+
+const reasonLabels: Record<string, string> = {
+  invalid_header: "Некорректный заголовок CSV",
+  truncated_row: "Неполная строка",
+  invalid_csv_syntax: "Некорректный синтаксис CSV",
+  invalid_utf8: "Некорректная кодировка UTF-8",
+  invalid_column_count: "Некорректное число столбцов",
+  missing_call_id: "Нет ID вызова",
+  invalid_call_id: "Некорректный ID вызова",
+  missing_subscriber_id: "Нет ID абонента",
+  invalid_subscriber_id: "Некорректный ID абонента",
+  invalid_start_time: "Некорректное время вызова",
+  missing_duration_sec: "Нет длительности",
+  invalid_duration_sec: "Некорректная длительность",
+  missing_cost: "Нет суммы начисления",
+  invalid_cost: "Некорректная сумма начисления",
+  invalid_status: "Некорректный статус",
+  duplicate_call_id: "Повторяющийся ID вызова",
+};
+
+function describeReason(reason: string) {
+  return reasonLabels[reason] ?? reason;
+}
+
+export const callColumns: Column<CallRow>[] = [
+  { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
+  { label: "Абонент", cell: (row) => <code>{row.subscriber_id}</code> },
+  { label: "Начало", cell: (row) => formatTime(row.start_time) },
+  { label: "Секунды", numeric: true, cell: (row) => row.duration_sec },
+  { label: "Начисление", numeric: true, cell: (row) => row.cost },
+];
+
+type Report = AttemptRow & {
+  subscriber_summary: Subscriber[]; rejections: Rejection[]; reasons: Record<string, number>;
+};
+
+function FileReport({ id, attemptId, partnerId, revision }: {
+  id: string; attemptId?: number; partnerId?: string; revision: number;
+}) {
+  const [summaryOffset, setSummaryOffset] = useState(0);
+  const [rejectionOffset, setRejectionOffset] = useState(0);
+  const [recordOffset, setRecordOffset] = useState(0);
+  const base = { file_id: id, ...(attemptId === undefined ? {} : { attempt_id: String(attemptId) }) };
+  const report = useOperation<Report>("partner-file-report", {
+    ...base, limit: String(PAGE_SIZE), summary_offset: String(summaryOffset), rejection_offset: String(rejectionOffset),
+  }, { partnerId, revision });
+  const records = useOperation<CallRow[]>("partner-file-records", {
+    ...base, limit: String(PAGE_SIZE), offset: String(recordOffset),
+  }, { partnerId, revision });
+  const result = report.value?.data;
+
+  return <div className="file-report">
+    {report.loading && <Notice>Загружаем отчёт о качестве…</Notice>}
+    <ErrorNotice error={report.error} />
+    {result && <>
+      <div className="surface-head subsection-head">
+        <h3>Качество данных</h3><Timing milliseconds={report.value?.db_elapsed_ms} />
+      </div>
+      <dl className="metrics">
+        <div><dt>Прочитано строк</dt><dd>{result.rows_read}</dd></div>
+        <div><dt>Принято</dt><dd>{result.accepted}</dd></div>
+        <div><dt>Отклонено</dt><dd>{result.rejected}</dd></div>
+        <div><dt>Изменено начислений</dt><dd>{result.changed}</dd></div>
+      </dl>
+      {result.file_error && <Notice tone="error"><strong>Ошибка файла</strong> {describeReason(result.file_error)}</Notice>}
+      {result.duplicate_of && <Notice>Повтор файла <code>{result.duplicate_of}</code></Notice>}
+      {Object.keys(result.reasons).length > 0 && <ul className="reason-list" aria-label="Причины отклонений">
+        {Object.entries(result.reasons).map(([reason, count]) => <li key={reason}>
+          <span>{describeReason(reason)}</span><strong>{count}</strong>
+        </li>)}
+      </ul>}
+      <h3>Отклонённые строки</h3>
+      <Table label="Отклонённые строки" rows={result.rejections} empty="Отклонённых строк нет."
+        rowKey={(row) => String(row.line_number) + ":" + row.reason}
+        columns={[
+          { label: "Строка", cell: (row) => row.line_number },
+          { label: "Вызов", cell: (row) => <code>{row.call_id ?? "—"}</code> },
+          { label: "Причина", cell: (row) => describeReason(row.reason) },
+        ]} />
+      <Pager offset={rejectionOffset} size={PAGE_SIZE} count={result.rejections.length} onChange={setRejectionOffset} />
+      <h3>Сводка по абонентам</h3>
+      <Table label="Сводка по абонентам" rows={result.subscriber_summary} empty="Успешных вызовов нет."
+        rowKey={(row) => row.subscriber_id}
+        columns={[
+          { label: "Абонент", cell: (row) => <code>{row.subscriber_id}</code> },
+          { label: "Вызовы", numeric: true, cell: (row) => row.successful_calls },
+          { label: "Секунды", numeric: true, cell: (row) => row.duration_sec },
+          { label: "Начисление", numeric: true, cell: (row) => row.cost },
+        ]} />
+      <Pager offset={summaryOffset} size={PAGE_SIZE} count={result.subscriber_summary.length} onChange={setSummaryOffset} />
+    </>}
+    <div className="surface-head subsection-head">
+      <h3>Принятые записи</h3><Timing milliseconds={records.value?.db_elapsed_ms} />
+    </div>
+    {records.loading && <Notice>Загружаем принятые записи…</Notice>}
+    <ErrorNotice error={records.error} />
+    {records.value && <>
+      <Table label="Принятые записи" rows={records.value.data} rowKey={(row) => row.line_number}
+        columns={[{ label: "Строка", cell: (row) => row.line_number }, ...callColumns]}
+        empty="Принятых записей нет." />
+      <Pager offset={recordOffset} size={PAGE_SIZE} count={records.value.data.length} onChange={setRecordOffset} />
+    </>}
+  </div>;
+}
+
+export function FileDetail({ id, partnerId, received, onClose }: {
+  id: string; partnerId?: string; received?: boolean; onClose: () => void;
+}) {
+  const [revision, setRevision] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [attemptId, setAttemptId] = useState<number>();
+  const detail = useOperation<FileDetails>("partner-file", {
+    file_id: id, limit: String(PAGE_SIZE), offset: String(offset),
+  }, { partnerId, revision });
+  const value = detail.value?.data;
+  const waiting = received && detail.error instanceof BrowserError && detail.error.status === 404;
+  const retry = () => setRevision((current) => current + 1);
+
+  return <section className="surface file-detail" aria-label="Отчёт по файлу">
+    <div className="surface-head detail-head">
+      <div><DetailHeading>{value?.filename ?? "Отчёт по файлу"}</DetailHeading><code className="file-id">{id}</code></div>
+      <div className="actions">
+        <button type="button" className="button secondary small" onClick={retry}>Обновить статус</button>
+        <button type="button" className="button secondary small" onClick={onClose}>Закрыть</button>
+      </div>
+    </div>
+    {detail.loading && <Notice>Загружаем файл…</Notice>}
+    {waiting ? <Notice>Файл принят. Регистрация в API ещё выполняется.</Notice> : <ErrorNotice error={detail.error} />}
+    {value && <>
+      <div className="detail-meta">
+        <Status value={value.state} />
+        <span>{formatTime(value.received_at)}</span>
+        <span>{value.byte_count} Б</span>
+        <Timing milliseconds={detail.value?.db_elapsed_ms} />
+      </div>
+      {(value.upload_complete === false || value.upload_complete === 0) &&
+        <Notice tone="warning">Загрузка прервалась. ETL проверяет полученную часть файла.</Notice>}
+      {value.latest_attempt == null && value.attempts.length === 0 ? <Notice>Файл ожидает обработки ETL.</Notice> : <>
+        <h3>Попытки обработки</h3>
+        <Table label="Попытки обработки" rows={value.attempts} rowKey={(row) => row.attempt_id}
+          empty="На этой странице попыток нет."
+          columns={[
+            { label: "Попытка", cell: (row) => <button className="text-button" type="button"
+              aria-pressed={(attemptId ?? value.latest_attempt) === row.attempt_id}
+              onClick={() => setAttemptId(row.attempt_id)}>{"№ " + row.attempt_id}</button> },
+            { label: "Создана", cell: (row) => formatTime(row.created) },
+            { label: "Режим", cell: (row) => <code>{row.mode_name}</code> },
+            { label: "Статус", cell: (row) => <Status value={row.state} /> },
+            { label: "Принято", numeric: true, cell: (row) => row.accepted },
+            { label: "Отклонено", numeric: true, cell: (row) => row.rejected },
+          ]} />
+        <Pager offset={offset} size={PAGE_SIZE} count={value.attempts.length} onChange={setOffset} />
+        <FileReport key={attemptId ?? "latest"} id={id} attemptId={attemptId} partnerId={partnerId} revision={revision} />
+      </>}
+    </>}
+  </section>;
+}
