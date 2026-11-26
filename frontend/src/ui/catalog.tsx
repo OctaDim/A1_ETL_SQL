@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { defaultDateRange } from "./calendar";
-import { BrowserError, can, execute, type AppResult, type Params, type PartnerChoices, type User } from "./client";
+import { BrowserError, can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
 import { ErrorNotice, Icon, Notice, Timing } from "./components";
 import { useEndpoint } from "./query";
 
@@ -43,7 +43,7 @@ const permissions: Record<string, string> = {
   unavailable: "Задайте политику доступа к операции",
 };
 
-export function Catalog({ user, onLogin }: { user: User | null; onLogin: () => void }) {
+export function Catalog({ user, demo, onLogin }: { user: User | null; demo: boolean; onLogin: () => void }) {
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
@@ -76,7 +76,7 @@ export function Catalog({ user, onLogin }: { user: User | null; onLogin: () => v
         </li>)}
       </ul>
     </aside>
-    {active && <OperationView key={active.id} operation={active} user={user} onLogin={onLogin} />}
+    {active && <OperationView key={active.id} operation={active} user={user} demo={demo} onLogin={onLogin} />}
   </div>;
 }
 
@@ -102,8 +102,8 @@ function ParameterInput({ parameter }: { parameter: Parameter }) {
   </label>;
 }
 
-function OperationView({ operation, user, onLogin }: {
-  operation: Operation; user: User | null; onLogin: () => void;
+function OperationView({ operation, user, demo, onLogin }: {
+  operation: Operation; user: User | null; demo: boolean; onLogin: () => void;
 }) {
   const [result, setResult] = useState<AppResult<unknown>>();
   const [error, setError] = useState<Error>();
@@ -178,7 +178,7 @@ function OperationView({ operation, user, onLogin }: {
           {fields.map((parameter) => <ParameterInput key={parameter.in + ":" + parameter.name} parameter={parameter} />)}
           {selectPartner && <label>Партнёр<select name="__partner" required>
             <option value="">Выберите партнёра</option>
-            {choices?.map((id) => <option key={id} value={id}>{id}</option>)}
+            {choices?.map((id) => <option key={id} value={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>}
           {operation.body === "file" && <label>Файл<input type="file" name="__file" required /></label>}
         </div>

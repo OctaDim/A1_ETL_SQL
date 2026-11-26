@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { AirflowPanel } from "./airflow";
 import { Catalog } from "./catalog";
-import { can, postJson, requestJson, type DemoAccount, type Session, type User } from "./client";
+import { can, partnerLabel, postJson, requestJson, type DemoAccount, type Session, type User } from "./client";
 import { ErrorNotice, Modal, Notice, Table, Tabs } from "./components";
 import { Partners, ReportBrowser } from "./partners";
 import { useEndpoint } from "./query";
@@ -72,7 +72,7 @@ export function Workspace() {
           {user ? <>
             <span className="identity-name">
               <span>Ваша роль: <strong>{user.login}</strong></span>
-              {user.partnerId && <small>{user.partnerId}</small>}
+              {user.partnerId && <small>{partnerLabel(user.partnerId, isDemo)}</small>}
             </span>
             <button type="button" className="button top-button" onClick={() => void logout()}>Выйти</button>
           </> : <button type="button" className="button top-button" onClick={() => openLogin()}>Войти</button>}
@@ -89,10 +89,10 @@ export function Workspace() {
       {active && <section id={"panel-" + active} role="tabpanel" aria-labelledby={"tab-" + active} tabIndex={0}
         className="tab-panel">
         {active !== "etl" && <div className="page-title"><h1>{sections[active].title}</h1><p>{sections[active].description}</p></div>}
-        {active === "partners" && user && <Partners key={user.login} user={user} />}
+        {active === "partners" && user && <Partners key={user.login} user={user} demo={isDemo} />}
         {active === "etl" && user && <EtlWorkspace key={user.login} reports={reportPermission}
           readAirflow={readAirflow} triggerAirflow={triggerAirflow} links={session.value?.links ?? null} demo={isDemo} />}
-        {active === "catalog" && user && <Catalog key={user.login} user={user} onLogin={() => openLogin()} />}
+        {active === "catalog" && user && <Catalog key={user.login} user={user} demo={isDemo} onLogin={() => openLogin()} />}
         {active === "demo" && showDemoLogin && <DemoCredentials onChoose={openLogin} />}
       </section>}
       {tabs.filter(({ id }) => id !== active).map(({ id }) => (
@@ -125,7 +125,7 @@ function EtlWorkspace({ reports, readAirflow, triggerAirflow, links, demo }: {
       </div>
     </div>
     <div className="workspace-grid">
-      {reports && <ReportBrowser active={section === "reports"} />}
+      {reports && <ReportBrowser active={section === "reports"} demo={demo} />}
       {airflow && <AirflowPanel active={section === "airflow"} read={readAirflow} trigger={triggerAirflow}
         links={links} demo={demo} />}
     </div>

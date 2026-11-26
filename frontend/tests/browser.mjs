@@ -138,6 +138,8 @@ try {
 
   stage = "вход с демовкладки и загрузка через браузер";
   await login("partner-111", true);
+  assert.equal(await page.locator("header .identity-name small").innerText(), "local-demo-a");
+  assert.equal(await page.locator("#panel-partners .context-code").innerText(), "local-demo-a");
   await page.reload();
   await page.locator("header").getByText("partner-111", { exact: true }).waitFor();
   assert.equal(await page.locator("#tab-demo, #panel-demo").count(), 0);
@@ -193,6 +195,7 @@ try {
 
   stage = "проверка чужого файла и операторских прав";
   await login("partner-333");
+  assert.equal(await page.locator("header .identity-name small").innerText(), "local-demo-b");
   assert.equal((await detail()).status(), 404);
   assert.equal((await detail("local-demo")).status(), 403);
   assert.equal((await files()).filter(({ filename }) => /^demo-partner-333-\d{2}\.csv$/.test(filename)).length, 10);
@@ -212,12 +215,20 @@ try {
   assert.deepEqual(await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.id)),
     ["tab-partners", "tab-etl", "tab-catalog"]);
   await catalogue({ healthChecks: staffChecks, upload: true, forbidden: ["Готовность приёма файлов"] });
+  await page.locator(".operation-list").getByText("Загрузки партнёра", { exact: true }).click();
+  const catalogPicker = page.locator('select[name="__partner"]');
+  const firstCatalogPartner = catalogPicker.locator('option[value="local-demo"]');
+  assert.equal(await firstCatalogPartner.textContent(), "local-demo-a");
+  await catalogPicker.selectOption({ label: "local-demo-a" });
+  assert.equal(await catalogPicker.inputValue(), "local-demo");
   assert.equal((await uploadTo()).status(), 422);
   assert.equal((await uploadTo("unknown-partner")).status(), 422);
   await page.getByRole("tab", { name: "Партнёры" }).click();
   const adminUpload = page.getByRole("button", { name: "Загрузить файл", exact: true });
   assert.equal(await adminUpload.isDisabled(), true);
-  await page.getByLabel("Партнёр для загрузки").selectOption("local-demo-b");
+  const uploadPicker = page.getByLabel("Партнёр для загрузки");
+  assert.equal(await uploadPicker.locator('option[value="local-demo"]').textContent(), "local-demo-a");
+  await uploadPicker.selectOption({ label: "local-demo-b" });
   const adminFilename = `admin-demo-${tag}.csv`;
   await page.getByLabel("Файл для ETL").setInputFiles({ ...file, name: adminFilename,
     buffer: Buffer.from(csv.toString().replaceAll(tag, "admin-" + tag)) });
@@ -249,6 +260,9 @@ try {
   const sections = page.getByRole("group", { name: "Разделы ETL" });
   const reportsButton = sections.getByRole("button", { name: "Отчёты по файлам партнёров", pressed: true });
   await reportsButton.waitFor();
+  const reportPicker = page.locator(".report-selectors select").first();
+  await reportPicker.locator("option").nth(1).waitFor({ state: "attached" });
+  assert.deepEqual(await reportPicker.locator("option").allTextContents(), ["local-demo-a", "local-demo-b"]);
   const latest = (await files({ order: "newest", limit: "1" }, "local-demo"))[0];
   const firstFile = page.getByRole("table", { name: "Файлы" }).locator('tbody tr[data-selected="true"]');
   const report = page.getByRole("region", { name: "Отчёт по файлу" });

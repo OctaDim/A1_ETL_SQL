@@ -1,17 +1,18 @@
 import { useState, type FormEvent } from "react";
 import { defaultDateRange, formatTime } from "./calendar";
-import { can, execute, type AppResult, type Params, type PartnerChoices, type User } from "./client";
+import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
 import { DateFilter, ErrorNotice, Icon, Notice, Pager, Status, Table, Timing, type Column } from "./components";
 import { callColumns, FileDetail, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
 import { useEndpoint, useOperation } from "./query";
 
 type UploadReceipt = { file_id: string; state: string; upload_complete?: boolean };
 
-function UploadForm({ onReceived, partnerId, uploadPartners, choosePartner }: {
+function UploadForm({ onReceived, partnerId, uploadPartners, choosePartner, demo }: {
   onReceived: (receipt: AppResult<UploadReceipt>, filename: string) => void;
   partnerId?: string;
   uploadPartners?: string[];
   choosePartner?: (partnerId: string) => void;
+  demo: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
@@ -41,7 +42,7 @@ function UploadForm({ onReceived, partnerId, uploadPartners, choosePartner }: {
       {choosePartner && <label>Партнёр для загрузки<select value={partnerId ?? ""} required disabled={busy}
         onChange={(event) => choosePartner(event.target.value)}>
         <option value="">Выберите партнёра</option>
-        {uploadPartners?.map((id) => <option value={id} key={id}>{id}</option>)}
+        {uploadPartners?.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
       </select></label>}
       <label>Файл для ETL<input type="file" name="file" required /></label>
       <button className="button primary" type="submit" disabled={busy || Boolean(choosePartner && !partnerId)}>
@@ -66,7 +67,7 @@ function fileColumns(onSelect: (id: string) => void, selected?: string | null): 
   ];
 }
 
-export function Partners({ user }: { user: User }) {
+export function Partners({ user, demo }: { user: User; demo: boolean }) {
   const [range, setRange] = useState(defaultDateRange);
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -83,7 +84,7 @@ export function Partners({ user }: { user: User }) {
 
   return <div className="workspace-grid">
     <ErrorNotice error={partners.error} />
-    {(can(user, "partner.upload") || uploadAll) && <UploadForm partnerId={partnerId}
+    {(can(user, "partner.upload") || uploadAll) && <UploadForm partnerId={partnerId} demo={demo}
       uploadPartners={partners.value?.uploadPartners} choosePartner={uploadAll ? (id) => {
         setChosen(id);
         setOffset(0);
@@ -104,7 +105,7 @@ export function Partners({ user }: { user: User }) {
     </Notice>}
     {mayRead && <section className="surface">
       <div className="surface-head">
-        <div><h2>Загрузки партнёра</h2><code className="context-code">{user.partnerId ?? partnerId}</code></div>
+        <div><h2>Загрузки партнёра</h2><code className="context-code">{partnerLabel(user.partnerId ?? partnerId, demo)}</code></div>
         <div className="actions"><Timing milliseconds={files.value?.db_elapsed_ms} />
           <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
             <Icon name="refresh" />Обновить
@@ -183,7 +184,7 @@ function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => vo
   }
 }
 
-export function ReportBrowser({ active }: { active: boolean }) {
+export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean }) {
   const partners = useEndpoint<{ partners: string[] }>("partners", { enabled: active });
   const [chosen, setChosen] = useState("");
   const partnerId = chosen || partners.value?.partners[0];
@@ -219,7 +220,7 @@ export function ReportBrowser({ active }: { active: boolean }) {
           <label>Партнёр<select value={partnerId} onChange={(event) => {
             setChosen(event.target.value); setOffset(0); setSelection(undefined);
           }}>
-            {partners.value?.partners.map((id) => <option value={id} key={id}>{id}</option>)}
+            {partners.value?.partners.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>
           <label>Отчёт<select value={view} onChange={(event) => {
             setView(event.target.value as View); setFilter(""); setOffset(0); setSelection(undefined);

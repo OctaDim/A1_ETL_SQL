@@ -13,6 +13,10 @@ export type Session = {
 export type DemoAccount = { login: string; password: string; description: string };
 export type PartnerChoices = { partners: string[]; uploadPartners?: string[] };
 
+export function partnerLabel(id: string | undefined, demo: boolean) {
+  return demo && id === "local-demo" ? "local-demo-a" : id;
+}
+
 export type AppEnvelope<T> = { data: T; db_elapsed_ms: number | null };
 export type AppResult<T> = AppEnvelope<T> & { status: number };
 export type Params = Record<string, string>;
