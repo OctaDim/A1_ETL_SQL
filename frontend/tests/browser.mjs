@@ -14,12 +14,14 @@ const origin = web.origin;
 let stage = "запуск браузера";
 const privateValues = [];
 const bff = "/api/bff/";
+const demoTab = "Демо-вход в ETL-API панель";
 let browser;
 try {
   browser = await chromium.launch();
   const page = await browser.newPage({ baseURL: origin, timezoneId: "Europe/Minsk" });
   await page.goto("/");
-  await page.getByRole("tab", { name: "Тестовые учётные данные" }).click();
+  await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
+  assert.equal(await page.getByRole("tab").count(), 1);
   await page.getByRole("heading", { name: "Вход в админ-панель" }).waitFor();
   await page.getByText("Для автоматического заполнения полей учетных записей нажмите кнопку Войти. " +
     "Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, " +
@@ -33,7 +35,10 @@ try {
   privateValues.push(...allAccounts.map((account) => account.password));
   const credentials = Object.fromEntries(demoCredentials.frontend.map((entry) => [entry.login, entry.password]));
   assert.deepEqual(Object.keys(credentials).sort(), ["partner-111", "partner-333", "specialist-a1"]);
-  assert.equal(await page.getByRole("table", { name: "Вход в админ-панель" }).getByRole("button", { name: "Войти" }).count(), 3);
+  const demoTable = page.getByRole("table", { name: "Вход в админ-панель" });
+  assert.equal(await demoTable.getByRole("button", { name: "Войти" }).count(), 3);
+  assert.deepEqual(await demoTable.locator("tbody tr td:first-child").allTextContents(),
+    ["Специалист А1", "Тестовый партнёр 1", "Тестовый партнёр 2"]);
   const headers = { Origin: origin };
 
   async function login(name, fromDemo = false) {
@@ -43,7 +48,7 @@ try {
       await top.getByRole("button", { name: "Войти", exact: true }).waitFor();
     }
     if (fromDemo) {
-      await page.getByRole("tab", { name: "Тестовые учётные данные" }).click();
+      await page.getByRole("tab", { name: demoTab }).click();
       await page.getByRole("table", { name: "Вход в админ-панель" })
         .locator("tr", { has: page.getByText(name, { exact: true }) })
         .getByRole("button", { name: "Войти", exact: true }).click();
@@ -172,7 +177,7 @@ try {
   const report = page.getByRole("region", { name: "Отчёт по файлу" });
   await firstFile.getByRole("button", { name: latest.filename, exact: true, pressed: true }).waitFor();
   await report.getByText(latest.file_id, { exact: true }).waitFor();
-  await page.locator("#panel-etl .timing").filter({ hasText: /^ORACLE DB <v\.19c> \d+(?:\.\d+)? мс$/ }).first().waitFor();
+  await page.locator("#panel-etl .timing").filter({ hasText: /^Oracle DB: \d+(?:\.\d+)? мс$/ }).first().waitFor();
   const fileViewport = page.getByRole("region", { name: "Файлы", exact: true });
   const fileWindow = await fileViewport.evaluate((element) => {
     const rows = element.querySelectorAll("tbody tr");

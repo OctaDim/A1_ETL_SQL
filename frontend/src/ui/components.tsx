@@ -75,7 +75,7 @@ export function Notice({ children, tone = "neutral" }: {
 export function Timing({ milliseconds }: { milliseconds?: number | null }) {
   if (milliseconds === undefined) return null;
   return <span className="timing">
-    {milliseconds === null ? "Замер Oracle отсутствует" : <>ORACLE <strong>{"DB <v.19c>"} {milliseconds}</strong> мс</>}
+    {milliseconds === null ? "Замер Oracle отсутствует" : <>Oracle DB: <strong>{milliseconds}</strong> мс</>}
   </span>;
 }
 

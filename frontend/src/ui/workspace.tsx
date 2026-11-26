@@ -14,10 +14,10 @@ const sections = {
   partners: { title: "Партнёры", description: "Загрузка файлов и отчёты по своему партнёру." },
   etl: { title: "ETL", description: "Партнёрские отчёты и обработка очереди в Airflow." },
   catalog: { title: "Каталог API", description: "Методы, параметры и выполнение запросов к API проекта." },
-  demo: { title: "Тестовые учётные данные", description: "Логины и пароли локального демостенда." },
+  demo: { title: "Демо-вход в ETL-API панель", description: "Логины и пароли локального демостенда." },
 };
 
-function defaultTab(user: User | null): Tab {
+function defaultTab(user: User): Tab {
   if (can(user, "partner.upload") || can(user, "partner.read")) return "partners";
   if (can(user, "reports.read_all") || can(user, "airflow.read") || can(user, "airflow.trigger")) return "etl";
   return "catalog";
@@ -37,12 +37,12 @@ export function Workspace() {
   const [logoutError, setLogoutError] = useState<Error>();
 
   const tabs: { id: Tab; label: string; icon: "files" | "pipeline" | "api" | "key" }[] = [];
-  if (isDemo) tabs.push({ id: "demo", label: "Тестовые учётные данные", icon: "key" });
+  if (isDemo) tabs.push({ id: "demo", label: sections.demo.title, icon: "key" });
   if (can(user, "partner.upload") || can(user, "partner.read")) tabs.push({ id: "partners", label: "Партнёры", icon: "files" });
   if (reportPermission || readAirflow || triggerAirflow) tabs.push({ id: "etl", label: "ETL", icon: "pipeline" });
-  tabs.push({ id: "catalog", label: "API", icon: "api" });
-  const active = tab && tabs.some(({ id }) => id === tab) ? tab : defaultTab(user);
-  const { title, description } = sections[active];
+  if (user) tabs.push({ id: "catalog", label: "API", icon: "api" });
+  const availableTab = user ? defaultTab(user) : isDemo ? "demo" : null;
+  const active = tab && tabs.some(({ id }) => id === tab) ? tab : availableTab;
 
   function openLogin(account?: DemoAccount) {
     setPrefill(account);
@@ -73,22 +73,22 @@ export function Workspace() {
         </div>
       </div>
     </header>
-    <nav className="nav-bar" aria-label="Основная навигация">
+    {active && <nav className="nav-bar" aria-label="Основная навигация">
       <div className="container"><Tabs tabs={tabs} value={active} onChange={setTab} /></div>
-    </nav>
+    </nav>}
     <main id="workspace" className="container workspace">
-      <section id={"panel-" + active} role="tabpanel" aria-labelledby={"tab-" + active} tabIndex={0}
+      <ErrorNotice error={session.error} onRetry={() => setRevision((value) => value + 1)} />
+      <ErrorNotice error={logoutError} />
+      {session.loading && <Notice>Проверяем сессию…</Notice>}
+      {active && <section id={"panel-" + active} role="tabpanel" aria-labelledby={"tab-" + active} tabIndex={0}
         className="tab-panel">
-        {active !== "etl" && <div className="page-title"><h1>{title}</h1><p>{description}</p></div>}
-        <ErrorNotice error={session.error} onRetry={() => setRevision((value) => value + 1)} />
-        <ErrorNotice error={logoutError} />
-        {session.loading && <Notice>Проверяем сессию…</Notice>}
+        {active !== "etl" && <div className="page-title"><h1>{sections[active].title}</h1><p>{sections[active].description}</p></div>}
         {active === "partners" && user && <Partners key={user.login} user={user} demo={isDemo} />}
         {active === "etl" && user && <EtlWorkspace key={user.login} reports={reportPermission}
           readAirflow={readAirflow} triggerAirflow={triggerAirflow} links={session.value?.links ?? null} demo={isDemo} />}
-        {active === "catalog" && !session.loading && <Catalog key={user?.login ?? "guest"} user={user} demo={isDemo} onLogin={() => openLogin()} />}
+        {active === "catalog" && user && <Catalog key={user.login} user={user} demo={isDemo} onLogin={() => openLogin()} />}
         {active === "demo" && isDemo && <DemoCredentials onChoose={openLogin} />}
-      </section>
+      </section>}
       {tabs.filter(({ id }) => id !== active).map(({ id }) => (
         <section key={id} id={"panel-" + id} role="tabpanel" aria-labelledby={"tab-" + id} hidden />
       ))}
@@ -150,7 +150,7 @@ function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
   }
   return <form onSubmit={(event) => void login(event)} className="dialog-form">
     {demo ? <p className="hint">Данные для входа есть в разделе{" "}
-      <button type="button" className="text-button" onClick={onDemo}>«Тестовые учётные данные»</button>.</p>
+      <button type="button" className="text-button" onClick={onDemo}>«{sections.demo.title}»</button>.</p>
       : <p className="hint">Логин и пароль выдаёт администратор установки.</p>}
     <label>Логин<input name="login" autoComplete="username" defaultValue={prefill?.login} required /></label>
     <label>Пароль<input name="password" type="password" autoComplete="current-password" defaultValue={prefill?.password} required /></label>
@@ -163,16 +163,20 @@ function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
 }
 
 function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => void }) {
-  const credentials = useEndpoint<{ frontend: DemoAccount[] }>("demo");
+  const credentials = useEndpoint<{ frontend: DemoAccount[]; airflow: DemoAccount[] }>("demo");
   if (credentials.loading) return <Notice>Загружаем данные для входа…</Notice>;
   if (credentials.error) return <ErrorNotice error={credentials.error} />;
+  const { frontend, airflow } = credentials.value;
+  const specialist = frontend.find(({ login }) => login === airflow[0]?.login);
+  const rows = specialist ? [{ ...specialist, description: "Специалист А1" },
+    ...frontend.filter(({ login }) => login !== specialist.login)] : frontend;
   return <section className="surface">
     <div className="surface-head"><h2>Вход в админ-панель</h2></div>
-    <p className="hint">Оператор использует эту же учётную запись в Airflow и для чтения данных Oracle.</p>
+    {specialist && <p className="hint">Специалист А1 использует эту же учётную запись в Airflow и для чтения данных Oracle.</p>}
     <p className="hint">Для автоматического заполнения полей учетных записей нажмите кнопку Войти.
       Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей,
       демонстрационные учетные записи должны быть полностью удалены из системы.</p>
-    <Table label="Вход в админ-панель" rows={credentials.value.frontend} rowKey={(row) => row.login}
+    <Table label="Вход в админ-панель" rows={rows} rowKey={(row) => row.login}
       empty="Данные для входа недоступны." columns={[
         { label: "Роль", cell: (row) => row.description },
         { label: "Логин", cell: (row) => <code>{row.login}</code> },
