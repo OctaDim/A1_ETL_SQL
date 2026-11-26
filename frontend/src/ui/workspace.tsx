@@ -31,19 +31,20 @@ export function Workspace() {
   const session = useEndpoint<Session>("session", { revision });
   const user = session.value?.user ?? null;
   const isDemo = session.value?.demo ?? false;
+  const showDemoLogin = isDemo && user === null;
   const reportPermission = can(user, "reports.read_all");
   const readAirflow = can(user, "airflow.read");
   const triggerAirflow = can(user, "airflow.trigger");
   const [logoutError, setLogoutError] = useState<Error>();
 
   const tabs: { id: Tab; label: string; icon: "files" | "pipeline" | "api" | "key" }[] = [];
-  if (isDemo) tabs.push({ id: "demo", label: sections.demo.title, icon: "key" });
+  if (showDemoLogin) tabs.push({ id: "demo", label: sections.demo.title, icon: "key" });
   if (can(user, "partner.upload") || can(user, "partner.upload_all") || can(user, "partner.read")) {
     tabs.push({ id: "partners", label: "Партнёры", icon: "files" });
   }
   if (reportPermission || readAirflow || triggerAirflow) tabs.push({ id: "etl", label: "ETL", icon: "pipeline" });
   if (user) tabs.push({ id: "catalog", label: "API", icon: "api" });
-  const availableTab = user ? defaultTab(user) : isDemo ? "demo" : null;
+  const availableTab = user ? defaultTab(user) : showDemoLogin ? "demo" : null;
   const active = tab && tabs.some(({ id }) => id === tab) ? tab : availableTab;
 
   function openLogin(account?: DemoAccount) {
@@ -69,7 +70,10 @@ export function Workspace() {
         <div className="brand"><span className="brand-mark" aria-hidden="true">A1</span><span>A1 ETL SQL</span></div>
         <div className="identity">
           {user ? <>
-            <span className="identity-name"><strong>{user.login}</strong>{user.partnerId && <small>{user.partnerId}</small>}</span>
+            <span className="identity-name">
+              <span>Ваша роль: <strong>{user.login}</strong></span>
+              {user.partnerId && <small>{user.partnerId}</small>}
+            </span>
             <button type="button" className="button top-button" onClick={() => void logout()}>Выйти</button>
           </> : <button type="button" className="button top-button" onClick={() => openLogin()}>Войти</button>}
         </div>
@@ -89,14 +93,14 @@ export function Workspace() {
         {active === "etl" && user && <EtlWorkspace key={user.login} reports={reportPermission}
           readAirflow={readAirflow} triggerAirflow={triggerAirflow} links={session.value?.links ?? null} demo={isDemo} />}
         {active === "catalog" && user && <Catalog key={user.login} user={user} onLogin={() => openLogin()} />}
-        {active === "demo" && isDemo && <DemoCredentials onChoose={openLogin} />}
+        {active === "demo" && showDemoLogin && <DemoCredentials onChoose={openLogin} />}
       </section>}
       {tabs.filter(({ id }) => id !== active).map(({ id }) => (
         <section key={id} id={"panel-" + id} role="tabpanel" aria-labelledby={"tab-" + id} hidden />
       ))}
     </main>
     <Modal open={loginOpen} title="Вход в A1 ETL SQL" onClose={() => setLoginOpen(false)}>
-      <LoginForm key={prefill?.login ?? "login"} prefill={prefill} demo={isDemo}
+      <LoginForm key={prefill?.login ?? "login"} prefill={prefill} demo={showDemoLogin}
         onDemo={() => { setLoginOpen(false); setTab("demo"); }}
         onCancel={() => setLoginOpen(false)}
         onSuccess={() => { setLoginOpen(false); setPrefill(undefined); setRevision((value) => value + 1); setTab(null); }} />

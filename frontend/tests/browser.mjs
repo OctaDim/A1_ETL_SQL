@@ -56,7 +56,8 @@ try {
     const top = page.locator("header");
     if (await top.getByRole("button", { name: "Выйти" }).isVisible()) {
       await top.getByRole("button", { name: "Выйти" }).click();
-      await top.getByRole("button", { name: "Войти", exact: true }).waitFor();
+      await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
+      assert.equal(await page.getByRole("tab").count(), 1);
     }
     if (fromDemo) {
       await page.getByRole("tab", { name: demoTab }).click();
@@ -77,6 +78,9 @@ try {
     }
     await form.getByRole("button", { name: "Войти", exact: true }).click();
     await top.getByText(name, { exact: true }).waitFor();
+    assert.equal(await top.locator(".identity-name > span").innerText(), `Ваша роль: ${name}`);
+    assert.ok(await top.getByRole("button", { name: "Выйти", exact: true }).isVisible());
+    assert.equal(await page.locator("#tab-demo, #panel-demo").count(), 0);
   }
 
   async function files(params = {}, partnerId) {
@@ -134,6 +138,9 @@ try {
 
   stage = "вход с демовкладки и загрузка через браузер";
   await login("partner-111", true);
+  await page.reload();
+  await page.locator("header").getByText("partner-111", { exact: true }).waitFor();
+  assert.equal(await page.locator("#tab-demo, #panel-demo").count(), 0);
   await catalogue({ healthChecks: [["Готовность приёма файлов", "partner-upload-health"]], upload: true,
     forbidden: [...staffChecks.map(([title]) => title), "Телефон с лучшей рассрочкой", "Суточный отчёт по использованию",
       "Количество таблиц по префиксам"] });
@@ -203,7 +210,7 @@ try {
   stage = "загрузка администратором от имени выбранного партнёра";
   await login("administrator-a1", true);
   assert.deepEqual(await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.id)),
-    ["tab-demo", "tab-partners", "tab-etl", "tab-catalog"]);
+    ["tab-partners", "tab-etl", "tab-catalog"]);
   await catalogue({ healthChecks: staffChecks, upload: true, forbidden: ["Готовность приёма файлов"] });
   assert.equal((await uploadTo()).status(), 422);
   assert.equal((await uploadTo("unknown-partner")).status(), 422);
@@ -238,7 +245,7 @@ try {
   stage = "последний отчёт партнёра выбран по умолчанию";
   const tabIds = await page.getByRole("navigation", { name: "Основная навигация" }).getByRole("tab")
     .evaluateAll((tabs) => tabs.map((tab) => tab.id));
-  assert.deepEqual(tabIds, ["tab-demo", "tab-etl", "tab-catalog"]);
+  assert.deepEqual(tabIds, ["tab-etl", "tab-catalog"]);
   const sections = page.getByRole("group", { name: "Разделы ETL" });
   const reportsButton = sections.getByRole("button", { name: "Отчёты по файлам партнёров", pressed: true });
   await reportsButton.waitFor();
