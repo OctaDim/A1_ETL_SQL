@@ -20,7 +20,7 @@ export type Config = {
   origin: string;
   apiBase: string;
   airflowApiBase: string;
-  links: { airflow: string; dag: string };
+  links: { airflow: string; dag: string; apiDocs?: { swagger: string; redoc: string } };
   state: string;
   demoFile?: string;
   users: Map<string, Account>;
@@ -145,10 +145,16 @@ export function getConfig(): Config {
   if (airflow.read.username === airflow.trigger.username) return invalid("airflow");
   const apiBase = url("A1_API_BASE_URL", mode).href.replace(/\/+$/, "");
   const airflowApiBase = url("AIRFLOW_API_BASE_URL", mode).href.replace(/\/+$/, "");
+  const docsBase = mode === "remote"
+    ? process.env.A1_API_DOCS_BASE_URL && url("A1_API_DOCS_BASE_URL", mode).href.replace(/\/+$/, "")
+    : apiBase;
   config = {
     mode, origin: publicUrl.origin, apiBase, airflowApiBase, partners, airflow,
     users: accounts(data.users, partners),
-    links: { airflow: url("AIRFLOW_UI_URL", mode).href, dag: url("AIRFLOW_DAG_URL", mode).href },
+    links: {
+      airflow: url("AIRFLOW_UI_URL", mode).href, dag: url("AIRFLOW_DAG_URL", mode).href,
+      ...(docsBase && { apiDocs: { swagger: docsBase + "/docs", redoc: docsBase + "/redoc" } }),
+    },
     state: privateDirectory(configuredPath("A1_FRONTEND_STATE")),
     demoFile: mode === "demo" ? join(dirname(configPath), "frontend-test-users.json") : undefined,
   };

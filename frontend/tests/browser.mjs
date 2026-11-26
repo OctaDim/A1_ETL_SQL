@@ -139,6 +139,23 @@ try {
   const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
   assert.equal(forbidden.status(), 403);
   const session = await (await page.request.get(bff + "session")).json();
+
+  stage = "ссылки Swagger и ReDoc рядом с Airflow";
+  const airflowPanel = page.getByRole("heading", { name: "Запуски Airflow" }).locator("../..");
+  for (const [name, address, path, title] of [
+    ["Открыть Swagger", session.links.apiDocs.swagger, "/docs", "Swagger UI"],
+    ["Открыть ReDoc", session.links.apiDocs.redoc, "/redoc", "ReDoc"],
+  ]) {
+    const link = airflowPanel.getByRole("link", { name, exact: true });
+    assert.equal(new URL(address).pathname, path);
+    const [popup] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+    await popup.waitForURL(address, { waitUntil: "commit" });
+    const docs = await page.request.get(address);
+    assert.equal(docs.status(), 200);
+    assert.ok((await docs.text()).includes(title));
+    await popup.close();
+  }
+
   const airflowUiAccount = demoCredentials.airflow[0];
   const airflowUiToken = await page.request.post(new URL("/auth/token", session.links.airflow).href, {
     data: { username: airflowUiAccount.login, password: airflowUiAccount.password },

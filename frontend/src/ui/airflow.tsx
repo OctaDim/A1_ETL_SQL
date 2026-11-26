@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatTime } from "./calendar";
-import { postJson, requestJson } from "./client";
+import { postJson, requestJson, type Session } from "./client";
 import { DetailHeading, ErrorNotice, Icon, Modal, Notice, Pager, Status, Table } from "./components";
 import { PAGE_SIZE } from "./file-detail";
 import { useEndpoint } from "./query";
@@ -32,7 +32,7 @@ function runDuration(run: Run) {
 const runPath = (id: string) => "airflow/runs/" + encodeURIComponent(id);
 
 export function AirflowPanel({ read, trigger, links, demo }: {
-  read: boolean; trigger: boolean; links: { airflow: string; dag: string } | null; demo: boolean;
+  read: boolean; trigger: boolean; links: Session["links"]; demo: boolean;
 }) {
   const [selected, setSelected] = useState<string>();
   const [created, setCreated] = useState<Run>();
@@ -80,6 +80,14 @@ export function AirflowPanel({ read, trigger, links, demo }: {
             <a className="button secondary small" href={links.dag} target="_blank" rel="noreferrer">
               Открыть DAG<Icon name="out" />
             </a>
+            {links.apiDocs && <>
+              <a className="button secondary small" href={links.apiDocs.swagger} target="_blank" rel="noreferrer">
+                Открыть Swagger<Icon name="out" />
+              </a>
+              <a className="button secondary small" href={links.apiDocs.redoc} target="_blank" rel="noreferrer">
+                Открыть ReDoc<Icon name="out" />
+              </a>
+            </>}
           </>}
           {trigger && <button type="button" className="button primary" onClick={requestConfirmation}>
             <Icon name="run" />Запустить обработку сейчас
