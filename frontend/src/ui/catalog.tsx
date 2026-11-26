@@ -14,11 +14,10 @@ type Parameter = {
 type Operation = {
   id: string; method: string; path: string; title: string; description?: string;
   parameters: Parameter[]; body: "file" | null; responses: { status: string; description: string; example?: unknown }[];
-  permission: string; example: string; allowed: boolean;
+  permission: string; example: string; allowed: boolean; health: boolean;
 };
 
 const names: Record<string, string> = {
-  health: "Проверка связи с Oracle",
   "phones-best-installment": "Телефон с лучшей рассрочкой",
   "usage-daily": "Суточный отчёт по использованию",
   "table-prefix-count": "Количество таблиц по префиксам",
@@ -48,18 +47,21 @@ export function Catalog({ user, onLogin }: { user: User | null; onLogin: () => v
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
-  const catalog = useEndpoint<{ operations: Operation[] }>("catalog", { revision });
+  const catalog = useEndpoint<{ operations: Operation[]; degraded: boolean }>("catalog", { revision });
   const operations = catalog.value?.operations ?? [];
   const needle = query.trim().toLowerCase();
   const visible = operations.filter((item) =>
     [item.method, item.path, names[item.id] ?? item.title].join(" ").toLowerCase().includes(needle));
-  const active = visible.find((item) => item.id === selected) ?? visible.find((item) => item.id === "health") ?? visible[0];
+  const active = visible.find((item) => item.id === selected) ?? visible[0];
 
   if (catalog.loading) return <Notice>Получаем каталог из OpenAPI…</Notice>;
   if (catalog.error) return <ErrorNotice error={catalog.error} onRetry={() => setRevision((value) => value + 1)} />;
   return <div className="catalog-layout">
     <aside className="surface catalog-index">
       <div className="surface-head"><h2>Операции<span className="index-count">{operations.length}</span></h2></div>
+      {catalog.value?.degraded && <Notice tone="warning">Схема API недоступна. Доступны проверки готовности.
+        <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>Обновить</button>
+      </Notice>}
       <label className="catalog-search">Поиск по методу, пути или названию
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Например, /health" />
       </label>
@@ -131,6 +133,7 @@ function OperationView({ operation, user, onLogin }: {
       setResult(await execute(operation.id, {
         params, partnerId: typeof picked === "string" && picked ? picked : undefined,
         file: file instanceof File ? file : undefined,
+        health: operation.health,
       }));
     } catch (error) {
       setError(error instanceof Error ? error : new Error("Запрос не выполнен."));
@@ -192,7 +195,10 @@ function OperationView({ operation, user, onLogin }: {
       </Notice>}
       {result && <div className="api-result">
         <div className="surface-head subsection-head"><h3>Ответ HTTP {result.status}</h3>
-          <Timing milliseconds={result.db_elapsed_ms} /></div>
+          {(!operation.health || result.db_elapsed_ms !== null) && <Timing milliseconds={result.db_elapsed_ms} />}</div>
+        {operation.health && <Notice tone={result.status === 200 ? "success" : "error"}>
+          {result.status === 200 ? "Сервис готов." : "Сервис недоступен."}
+        </Notice>}
         <pre className="payload" tabIndex={0} aria-label="Тело ответа">{JSON.stringify(result.data, null, 2)}</pre>
       </div>}
     </section>

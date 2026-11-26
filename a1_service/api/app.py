@@ -2,10 +2,11 @@
 
 import asyncio
 import logging
+import os
 import re
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
-from tempfile import SpooledTemporaryFile
+from tempfile import SpooledTemporaryFile, TemporaryFile
 from time import perf_counter_ns
 from urllib.parse import unquote
 
@@ -22,7 +23,7 @@ from a1_service.diagnostics import error_type, event
 from a1_service.api.partner_queries import router as partner_router
 from a1_service.partner.registry import register
 from a1_service.api.responses import envelope
-from a1_service.partner.spool import Upload, upload_limit
+from a1_service.partner.spool import Upload, ensure_spool_root, upload_limit
 from oracle.sql_files import sql
 
 TRAINING_MAX_BYTES = 1024 * 1024
@@ -66,6 +67,29 @@ async def safe_errors(request, call_next):
 def health(request: Request):
     rows, elapsed = select(request.app.state.pool, "SELECT 1 AS ready FROM dual")
     return envelope(rows[0], elapsed)
+
+
+@app.get("/health/api")
+def api_health():
+    """Check that the HTTP application can respond independently of Oracle."""
+    return envelope({"ready": True})
+
+
+@app.get("/api/v1/partner/upload/health", tags=["Partner ETL"], responses={503: {"description": "Приём недоступен"}})
+def partner_upload_health(request: Request):
+    """Check authenticated file intake without creating an upload or triggering ETL."""
+    partner_for(request, "upload")
+    try:
+        upload_limit()
+        with TemporaryFile(dir=ensure_spool_root()) as probe:
+            probe.write(b"intake health")
+            probe.flush()
+            os.fsync(probe.fileno())
+        rows, _ = select(request.app.state.pool, "SELECT 1 AS ready FROM dual")
+        ready = bool(rows and rows[0]["ready"] == 1)
+    except (OSError, ValueError, oracledb.Error):
+        ready = False
+    return envelope({"ready": ready}, status_code=200 if ready else 503)
 
 
 @app.get("/api/v1/phones/best-installment")

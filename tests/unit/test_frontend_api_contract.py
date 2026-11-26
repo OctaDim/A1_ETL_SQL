@@ -61,6 +61,23 @@ def test_partner_identity_is_confirmed_only_for_the_requested_scope(secured_api)
     assert selected == ["buyer-a", "buyer-a"]
 
 
+def test_upload_health_checks_scope_and_storage_without_creating_an_upload(secured_api, monkeypatch):
+    client, _, inbox = secured_api
+    monkeypatch.setattr(ROUTES, "select", lambda *_: ([{"ready": 1}], 2.0))
+    path = "/api/v1/partner/upload/health"
+    assert client.get(path, headers={"X-A1-Expected-Partner": "buyer-b"}).status_code == 403
+    ready = client.get(path, headers={"X-A1-Expected-Partner": "buyer-a"})
+    assert ready.status_code == 200
+    assert ready.headers["X-A1-Partner"] == "buyer-a"
+    assert ready.json() == {"data": {"ready": True}, "db_elapsed_ms": None}
+    assert not list(inbox.iterdir())
+    monkeypatch.setenv("A1_INBOX", str(inbox / "absent"))
+    unavailable = client.get(path, headers={"X-A1-Expected-Partner": "buyer-a"})
+    assert unavailable.status_code == 503
+    assert unavailable.json() == {"data": {"ready": False}, "db_elapsed_ms": None}
+    assert client.get("/health/api").json() == {"data": {"ready": True}, "db_elapsed_ms": None}
+
+
 def test_legacy_and_utf8_headers_preserve_file_identity_and_raw_bytes(secured_api):
     client, _, inbox = secured_api
     payload = b"call_id\ncut-off\xff"

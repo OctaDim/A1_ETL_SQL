@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import {
-  applicationOperation, buildCatalogue, prepareParameters, type ApiParameter,
+  applicationCatalogue, applicationOperation, buildCatalogue, prepareParameters, type ApiParameter,
 } from "../src/server/application.ts";
 import { createSession } from "../src/server/auth.ts";
 import type { User } from "../src/server/config.ts";
@@ -13,10 +13,12 @@ import { HttpError } from "../src/server/http.ts";
 const location = mkdtempSync(join(tmpdir(), "a1-web-application-check-"));
 const configPath = join(location, "config.json");
 const partner: User = { login: "test-buyer", partnerId: "buyer-a", permissions: ["partner.read", "partner.upload"] };
+const specialist: User = { login: "test-specialist", permissions: ["reports.read_all", "airflow.read", "airflow.trigger"] };
+const admin: User = { login: "test-admin", permissions: [...specialist.permissions, "partner.upload_all"] };
 const syntheticHash = "scrypt:" + "0".repeat(32) + ":" + "0".repeat(128);
 
 writeFileSync(configPath, JSON.stringify({
-  users: [{ ...partner, passwordHash: syntheticHash }],
+  users: [partner, specialist, admin].map((user) => ({ ...user, passwordHash: syntheticHash })),
   partners: {
     "buyer-a": { readToken: "synthetic-read-buyer-a", uploadToken: "synthetic-upload-buyer-a" },
     "buyer-b": { readToken: "synthetic-read-buyer-b" },
@@ -70,26 +72,83 @@ async function cookies() {
   return (await createSession(partner)).split(";")[0];
 }
 
-test("описание публичных и защищённых вызовов зависит от профиля", () => {
-  const remote = buildCatalogue(spec, "remote", null);
-  const demo = buildCatalogue(spec, "demo", null);
-  const authorized = buildCatalogue(spec, "remote", partner);
-  assert.equal(remote.length, 7);
-  assert.equal(remote.find(({ id }) => id === "health")?.allowed, true);
-  assert.equal(remote.find(({ id }) => id === "usage-daily")?.allowed, false);
-  assert.equal(demo.find(({ id }) => id === "usage-daily")?.allowed, true);
-  for (const anonymous of [remote, demo]) {
-    const summary = anonymous.find(({ id }) => id === "calls-summary");
-    assert.equal(summary?.allowed, false);
+test("каталог начинается со сводки и показывает проверки и операции по правам", () => {
+  const buyer = buildCatalogue(spec, partner);
+  const staff = buildCatalogue(spec, specialist);
+  const administrators = buildCatalogue(spec, admin);
+  assert.deepEqual(buyer.map(({ id }) => id), ["calls-summary", "partner-upload-health", "partner-files", "partner-upload"]);
+  for (const list of [staff, administrators]) {
+    const summary = list[0];
+    assert.equal(summary?.id, "calls-summary");
+    assert.equal(summary?.allowed, true);
     assert.equal(summary?.body, "file");
     assert.match(summary?.example ?? "", /session\.cookies/);
-    assert.equal(anonymous.filter(({ path, allowed }) => path === "/future" && !allowed).length, 2);
+    assert.ok(["api-health", "health", "airflow-health", "usage-daily"].every((id) => list.some((item) => item.id === id)));
+    assert.ok(!list.some(({ id }) => id === "partner-upload-health"));
+    assert.equal(list.filter(({ path, allowed }) => path === "/future" && !allowed).length, 2);
   }
-  assert.equal(authorized.find(({ id }) => id === "calls-summary")?.allowed, true);
-  const upload = authorized.find(({ id }) => id === "partner-upload");
+  assert.ok(!staff.some(({ id }) => id === "partner-upload"));
+  assert.ok(administrators.some(({ id }) => id === "partner-upload"));
+  const upload = buyer.find(({ id }) => id === "partner-upload");
   assert.equal(upload?.allowed, true);
   assert.ok(upload?.responses.some(({ status }) => status === "202"));
   assert.ok(upload?.parameters.some(({ name }) => name === "X-Filename-UTF8"));
+});
+
+test("прямые вызовы скрытых операций запрещены до запроса к сервису", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", () => Promise.reject(new Error("unexpected request")));
+  const buyer = await cookies();
+  const staff = (await createSession(specialist)).split(";")[0];
+  for (const id of ["api-health", "health", "airflow-health", "usage-daily", "table-prefix-count", "phones-best-installment"]) {
+    await assert.rejects(applicationOperation(request({}, buyer), id), status(403));
+  }
+  await assert.rejects(applicationOperation(request({}, staff), "partner-upload"), status(403));
+  await assert.rejects(applicationOperation(request({}, staff), "partner-upload-health"), status(403));
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("проверка приёма использует область партнёра и возвращает только общий статус", async (t) => {
+  const cookie = await cookies();
+  const upstream = t.mock.method(globalThis, "fetch", async (url: URL, init?: RequestInit) => {
+    assert.ok(String(url).endsWith("/api/v1/partner/upload/health"));
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("x-a1-expected-partner"), "buyer-a");
+    assert.equal(headers.get("authorization"), "Bearer synthetic-upload-buyer-a");
+    return Response.json({ data: { ready: false, internal: "ignored" } }, {
+      status: 503, headers: { "x-a1-partner": "buyer-a" },
+    });
+  });
+  await assert.rejects(applicationOperation(request({ partnerId: "buyer-b" }, cookie), "partner-upload-health"), status(403));
+  const response = await applicationOperation(request({}, cookie), "partner-upload-health");
+  assert.equal(upstream.mock.callCount(), 1);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { data: { ready: false }, db_elapsed_ms: null });
+});
+
+test("при сбое FastAPI специалист может открыть каталог проверок и диагностировать Airflow", async (t) => {
+  const cookie = (await createSession(specialist)).split(";")[0];
+  t.mock.method(globalThis, "fetch", async (url: string | URL) => {
+    const target = new URL(url);
+    if (target.hostname !== "airflow.example") throw new Error("API unreachable");
+    if (target.pathname === "/auth/token") return Response.json({ access_token: "mock-token" });
+    if (target.pathname === "/api/v2/dags/partner_charges") return Response.json({
+      dag_id: "partner_charges", has_import_errors: false, is_stale: false, is_paused: true,
+    });
+    assert.equal(target.pathname, "/api/v2/monitor/health");
+    return Response.json({
+      metadatabase: { status: "healthy" }, scheduler: { status: "unhealthy" }, dag_processor: { status: "healthy" },
+    });
+  });
+  const listing = await applicationCatalogue(new Request(ORIGIN, { headers: { cookie } }));
+  const { operations, degraded } = await listing.json();
+  assert.equal(degraded, true);
+  assert.deepEqual(new Set(operations.map(({ id }: { id: string }) => id)), new Set(["api-health", "health", "airflow-health"]));
+  const response = await applicationOperation(request({}, cookie), "airflow-health");
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { data: {
+    ready: false, api: true, metadatabase: true, scheduler: false, dag_processor: true, partner_charges: false,
+  }, db_elapsed_ms: null });
+  assert.equal((await applicationOperation(request({}, cookie), "api-health")).status, 503);
 });
 
 test("параметры проверяются по схеме до построения запроса", () => {

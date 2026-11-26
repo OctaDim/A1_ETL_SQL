@@ -116,6 +116,30 @@ function resultObject(data: unknown): Record<string, unknown> {
   return data;
 }
 
+export async function airflowHealth() {
+  const monitor = async () => {
+    const response = await upstream("/api/v2/monitor/health");
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw unavailable();
+    }
+    return resultObject(await boundedJson(response));
+  };
+  const [status, workflow] = await Promise.allSettled([monitor(), api(dag)]);
+  const checks = status.status === "fulfilled" ? status.value : {};
+  const healthy = (name: string) => record(checks[name]) && checks[name].status === "healthy";
+  const info = workflow.status === "fulfilled" && record(workflow.value) ? workflow.value : {};
+  const components = {
+    api: status.status === "fulfilled",
+    metadatabase: healthy("metadatabase"),
+    scheduler: healthy("scheduler"),
+    dag_processor: healthy("dag_processor"),
+    partner_charges: info.dag_id === "partner_charges" && info.is_paused === false &&
+      info.has_import_errors === false && info.is_stale === false,
+  };
+  return { ready: Object.values(components).every(Boolean), ...components };
+}
+
 function list(value: unknown): unknown[] {
   if (!Array.isArray(value)) throw unavailable();
   return value;

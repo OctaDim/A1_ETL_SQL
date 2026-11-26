@@ -40,7 +40,9 @@ export function postJson(body: object): RequestInit {
 
 export async function execute<T>(
   operation: string,
-  { params = {}, partnerId, file, signal }: { params?: Params; partnerId?: string; file?: File; signal?: AbortSignal } = {},
+  { params = {}, partnerId, file, signal, health = false }: {
+    params?: Params; partnerId?: string; file?: File; signal?: AbortSignal; health?: boolean;
+  } = {},
 ): Promise<AppResult<T>> {
   let init: RequestInit;
   if (file && operation === "partner-upload") {
@@ -62,7 +64,7 @@ export async function execute<T>(
     cache: "no-store", signal, ...init,
   });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) {
+  if (!response.ok && !(health && response.status === 503 && payload?.data?.ready === false)) {
     const message = typeof payload?.error === "string" ? payload.error : "Операция не выполнена.";
     throw new BrowserError(response.status, message);
   }

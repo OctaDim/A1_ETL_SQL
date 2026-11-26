@@ -31,6 +31,13 @@ def spool_root():
     return Path(os.environ.get("A1_INBOX", ROOT / "Записи о начислениях"))
 
 
+def ensure_spool_root():
+    root = spool_root()
+    if "A1_INBOX" not in os.environ:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return root
+
+
 def utc_now():
     return datetime.now(UTC).replace(tzinfo=None)
 
@@ -76,10 +83,7 @@ def fingerprint(path):
 class Upload:
     def __init__(self, partner, filename):
         identifier = uuid4().hex
-        root = spool_root()
-        if "A1_INBOX" not in os.environ:
-            root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.staging = root / f".receiving-{identifier}"
+        self.staging = ensure_spool_root() / f".receiving-{identifier}"
         self.staging.mkdir(mode=0o700)
         self.metadata = dict(file_id=identifier, partner_id=partner, filename=normalized_name(filename))
         self.digest = hashlib.sha256()

@@ -92,20 +92,47 @@ try {
     `invalid-${tag},${subscriber},2026-11-01T12:01:00,-1,1,completed\n`);
   const file = { name: filename, mimeType: "text/csv", buffer: csv };
   const csvCheck = () => page.request.post(bff + "app/calls-summary", { headers, multipart: { file } });
-  stage = "публичный Health, каталог и закрытая сводка";
+  stage = "каталог, проверки готовности и сводка требуют входа";
   const health = await page.request.post(bff + "app/health", { headers, data: { params: {} } });
-  assert.equal(health.status(), 200);
-  assert.equal(typeof (await health.json()).db_elapsed_ms, "number");
+  assert.equal(health.status(), 401);
   const listing = await page.request.get(bff + "catalog");
-  assert.equal(listing.status(), 200);
-  const { operations } = await listing.json();
-  assert.equal(operations.length, 14);
-  assert.equal(operations.find(({ id }) => id === "calls-summary")?.allowed, false);
+  assert.equal(listing.status(), 401);
   assert.equal((await csvCheck()).status(), 401);
   assert.equal((await page.request.get(bff + "demo", { headers: { "X-Forwarded-Host": "example.test" } })).status(), 404);
 
+  async function catalogue({ healthChecks, upload, forbidden = [] }) {
+    const apiTab = page.getByRole("tab", { name: "API", exact: true });
+    await apiTab.click();
+    await page.getByRole("heading", { name: "Сводка по CSV" }).waitFor();
+    assert.match(await page.locator(".operation-item").first().innerText(), /Сводка по CSV/);
+    assert.equal(await page.getByText("Загрузить файл партнёра", { exact: true }).count(), Number(upload));
+    for (const title of forbidden) assert.equal(await page.getByText(title, { exact: true }).count(), 0);
+    const foreground = await apiTab.evaluate((tab) => {
+      const { boxShadow, backgroundColor } = getComputedStyle(tab);
+      return { boxShadow, backgroundColor };
+    });
+    const other = await page.getByRole("tab", { name: demoTab }).evaluate((tab) => getComputedStyle(tab).backgroundColor);
+    assert.equal(foreground.boxShadow, "none");
+    assert.notEqual(foreground.backgroundColor, other);
+    for (const [title, id] of healthChecks) {
+      await page.locator(".operation-item").filter({ hasText: title }).click();
+      const check = page.waitForResponse((response) => response.url().endsWith("/api/bff/app/" + id));
+      await page.getByRole("button", { name: "Выполнить запрос" }).click();
+      const response = await check;
+      assert.equal(response.status(), 200);
+      await page.getByText("Сервис готов.", { exact: true }).waitFor();
+      const payload = await response.json();
+      if (id === "health") assert.equal(typeof payload.db_elapsed_ms, "number");
+      if (id === "partner-upload-health") assert.deepEqual(payload, { data: { ready: true }, db_elapsed_ms: null });
+    }
+  }
+  const staffChecks = [["API health", "api-health"], ["Oracle health", "health"], ["Airflow health", "airflow-health"]];
+
   stage = "вход с демовкладки и загрузка через браузер";
   await login("partner-111", true);
+  await catalogue({ healthChecks: [["Готовность приёма файлов", "partner-upload-health"]], upload: true,
+    forbidden: [...staffChecks.map(([title]) => title), "Телефон с лучшей рассрочкой", "Суточный отчёт по использованию",
+      "Количество таблиц по префиксам"] });
   assert.equal((await files()).filter(({ filename }) => /^demo-partner-111-\d{2}\.csv$/.test(filename)).length, 15);
   assert.equal((await csvCheck()).status(), 200);
   await page.getByRole("tab", { name: "Партнёры" }).click();
@@ -173,6 +200,7 @@ try {
   await login("administrator-a1", true);
   assert.deepEqual(await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.id)),
     ["tab-demo", "tab-partners", "tab-etl", "tab-catalog"]);
+  await catalogue({ healthChecks: staffChecks, upload: true, forbidden: ["Готовность приёма файлов"] });
   assert.equal((await uploadTo()).status(), 422);
   assert.equal((await uploadTo("unknown-partner")).status(), 422);
   await page.getByRole("tab", { name: "Партнёры" }).click();
@@ -349,6 +377,9 @@ try {
   });
   assert.equal(partialQuality.status(), 200);
   assert.equal((await partialQuality.json()).data.accepted, 1);
+  stage = "каталог специалиста";
+  await login("specialist-a1");
+  await catalogue({ healthChecks: staffChecks, upload: false, forbidden: ["Готовность приёма файлов"] });
   console.log("PASS браузер: вход, CSV, обрыв загрузки, изоляция, ручной DAG, статус и отчёт Oracle");
 } catch (error) {
   let message = error instanceof Error ? error.message : "";

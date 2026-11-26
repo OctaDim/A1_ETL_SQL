@@ -1,9 +1,9 @@
-import { ensureOrigin, getUser, requireUser } from "./auth.ts";
-import { getConfig } from "./config.ts";
+import { airflowHealth } from "./airflow.ts";
+import { ensureOrigin, requireUser } from "./auth.ts";
+import { getConfig, type User } from "./config.ts";
 import { HttpError, json, readRequestJson, record as isRecord } from "./http.ts";
 
-type Access = "public" | "session" | "reports" | "read" | "upload";
-type User = NonNullable<Awaited<ReturnType<typeof getUser>>>;
+type Access = "session" | "reports" | "read" | "upload" | "intake-health";
 type Config = ReturnType<typeof getConfig>;
 type Method = "GET" | "POST";
 
@@ -42,6 +42,7 @@ interface Operation {
   access: Access;
   outcome: string;
   sample: unknown;
+  health?: boolean;
 }
 
 const PARTNER_FILES = "/api/v1/partner/files";
@@ -57,8 +58,15 @@ const MULTIPART_OVERHEAD = 64 * 1024;
 const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "trace"]);
 
 const operations: Record<string, Operation> = {
-  health: { method: "GET", path: "/health", title: "Готовность Oracle", access: "public",
+  "partner-upload-health": { method: "GET", path: "/api/v1/partner/upload/health", title: "Готовность приёма файлов",
+    access: "intake-health", health: true, outcome: "Общий статус приёма файлов для вашего партнёра.", sample: { ready: true } },
+  "api-health": { method: "GET", path: "/health/api", title: "API health", access: "reports", health: true,
+    outcome: "Доступность HTTP-сервиса FastAPI.", sample: { ready: true } },
+  health: { method: "GET", path: "/health", title: "Oracle health", access: "reports", health: true,
     outcome: "Результат проверки соединения с Oracle.", sample: { ready: 1 } },
+  "airflow-health": { method: "GET", path: "/api/v2/monitor/health", title: "Airflow health", access: "reports",
+    health: true, outcome: "Доступность Airflow API, базы метаданных, планировщика, обработчика DAG и partner_charges.",
+    sample: { ready: true, api: true, metadatabase: true, scheduler: true, dag_processor: true, partner_charges: true } },
   "phones-best-installment": { method: "GET", path: "/api/v1/phones/best-installment",
     title: "Лучшая рассрочка", access: "reports", outcome: "Модель с минимальным первоначальным взносом.",
     sample: { phone_id: 1, initial_payment: "19.90", color_count: 2 } },
@@ -100,24 +108,24 @@ const operations: Record<string, Operation> = {
     sample: [{ call_id: "call-1", previous_values: { cost: "1.00" }, new_values: { cost: "1.20" } }] },
 };
 
-function permits(access: Access, mode: Config["mode"], user: User | null) {
-  const has = (permission: User["permissions"][number]) => user?.permissions.includes(permission) === true;
+function permits(access: Access, user: User) {
+  const has = (permission: User["permissions"][number]) => user.permissions.includes(permission);
   switch (access) {
-    case "public": return true;
-    case "session": return user !== null;
-    case "reports": return mode === "demo" || has("reports.read_all");
-    case "read": return has("reports.read_all") || (!!user?.partnerId && has("partner.read"));
-    case "upload": return has("partner.upload_all") || (!!user?.partnerId && has("partner.upload"));
+    case "session": return true;
+    case "reports": return has("reports.read_all");
+    case "read": return has("reports.read_all") || (!!user.partnerId && has("partner.read"));
+    case "upload": return has("partner.upload_all") || (!!user.partnerId && has("partner.upload"));
+    case "intake-health": return !!user.partnerId && has("partner.upload");
   }
 }
 
-function permissionName(access: Access, mode: Config["mode"]) {
+function permissionName(access: Access) {
   const names: Record<Access, string> = {
-    public: "Вход не требуется",
     session: "Вход в систему",
-    reports: mode === "demo" ? "Вход не требуется" : "Оператор отчётов",
-    read: "Чтение данных партнёра или оператор отчётов",
+    reports: "Доступ ко всем отчётам",
+    read: "Чтение данных своего партнёра или доступ ко всем отчётам",
     upload: "Загрузка файлов партнёра",
+    "intake-health": "Право загрузки файлов своего партнёра",
   };
   return names[access];
 }
@@ -131,7 +139,7 @@ const serviceFailure = () => new HttpError(502, "Приложение API нед
 async function requestApplication(config: Config, path: string, init: RequestInit = {}) {
   try {
     return await fetch(serviceUrl(config.apiBase, path), {
-      ...init, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(30_000),
+      ...init, redirect: "error", cache: "no-store", signal: init.signal ?? AbortSignal.timeout(30_000),
     });
   } catch {
     throw serviceFailure();
@@ -161,11 +169,10 @@ function openApi(config: Config) {
   return schema;
 }
 
-function exampleFor(id: string, operation: Operation, parameters: ApiParameter[], mode: Config["mode"], user: User | null) {
+function exampleFor(id: string, operation: Operation, parameters: ApiParameter[], user: User) {
   const url = '"$A1_FRONTEND_URL/api/bff/app/' + id + '"';
   const origin = ' -H "Origin: $A1_FRONTEND_URL"';
-  const publicAccess = operation.access === "public" || (operation.access === "reports" && mode === "demo");
-  const cookies = publicAccess ? "" : " -b session.cookies";
+  const cookies = " -b session.cookies";
   if (id === "calls-summary") return 'curl' + cookies + origin + ' -F "file=@calls.csv" ' + url;
   if (id === "partner-upload") {
     const target = user?.permissions.includes("partner.upload_all") ? ' -H "X-A1-Upload-Partner: supplier"' : "";
@@ -184,8 +191,15 @@ function exampleFor(id: string, operation: Operation, parameters: ApiParameter[]
     + "'" + JSON.stringify({ params, partnerId }) + "' " + url;
 }
 
-export function buildCatalogue(spec: OpenApi, mode: Config["mode"], user: User | null) {
-  return Object.entries(spec.paths).flatMap(([path, methods]) =>
+export function buildCatalogue(spec: OpenApi, user: User) {
+  const paths = { ...spec.paths };
+  for (const operation of Object.values(operations).filter(({ health }) => health)) {
+    paths[operation.path] = { get: { ...paths[operation.path]?.get, responses: {
+      "200": { description: "Сервис готов" },
+      "503": { description: "Сервис недоступен" },
+    } } };
+  }
+  return Object.entries(paths).flatMap(([path, methods]) =>
     Object.entries(methods).filter(([method, schema]) => HTTP_METHODS.has(method) && isRecord(schema))
       .map(([method, schema]) => {
         const upperMethod = method.toUpperCase();
@@ -197,7 +211,8 @@ export function buildCatalogue(spec: OpenApi, mode: Config["mode"], user: User |
           status,
           description: operation && status.startsWith("2") ? operation.outcome : value.description ?? "Ответ API",
           example: operation && status.startsWith("2")
-            ? { data: operation.sample, db_elapsed_ms: id === "calls-summary" ? null : 0 } : undefined,
+            ? { data: operation.sample, db_elapsed_ms: id === "calls-summary" || (operation.health && id !== "health") ? null : 0 }
+            : operation?.health && status === "503" ? { data: { ready: false }, db_elapsed_ms: null } : undefined,
         }));
         if (id === "partner-upload") {
           parameters.push({
@@ -215,7 +230,7 @@ export function buildCatalogue(spec: OpenApi, mode: Config["mode"], user: User |
         if (operation?.method === "POST") {
           responses.push({ status: "413", description: "Превышен допустимый размер файла.", example: undefined });
         }
-        if (operation && (operation.access !== "public" && !(operation.access === "reports" && mode === "demo"))) {
+        if (operation) {
           responses.push({ status: "401", description: "Требуется вход в веб-интерфейс.", example: undefined });
           if (operation.access !== "session") {
             responses.push({ status: "403", description: "Недостаточно прав.", example: undefined });
@@ -229,19 +244,25 @@ export function buildCatalogue(spec: OpenApi, mode: Config["mode"], user: User |
           description: schema.description ?? operation?.outcome,
           parameters,
           body: operation?.method === "POST" ? "file" : null,
+          health: operation?.health === true,
           responses,
-          permission: operation ? permissionName(operation.access, mode) : "Требуется настройка прав",
-          example: operation && id ? exampleFor(id, operation, parameters, mode, user) : upperMethod + " " + path,
-          allowed: !!operation && permits(operation.access, mode, user),
+          permission: operation ? permissionName(operation.access) : "Требуется настройка прав",
+          example: operation && id ? exampleFor(id, operation, parameters, user) : upperMethod + " " + path,
+          allowed: !!operation && permits(operation.access, user),
         };
       })
-  );
+  ).filter(({ id, allowed }) => allowed || (!user.partnerId && id.startsWith("openapi-")))
+    .sort((left, right) => {
+      const rank = (id: string) => id === "calls-summary" ? 0 : operations[id]?.health ? 1 : 2;
+      return rank(left.id) - rank(right.id);
+    });
 }
 
 export async function applicationCatalogue(request: Request) {
   const config = getConfig();
-  const user = await getUser(request);
-  return json({ operations: buildCatalogue(await openApi(config), config.mode, user) });
+  const user = await requireUser(request);
+  const spec = await openApi(config).catch(() => null);
+  return json({ operations: buildCatalogue(spec ?? { paths: {} }, user), degraded: !spec });
 }
 
 function lengthGuard(request: Request, max: number) {
@@ -396,7 +417,7 @@ function relayUpload(request: Request, headers: Headers): BodyInit {
   }));
 }
 
-function partnerSelection(config: Config, user: User | null, access: Access, selected?: string) {
+function partnerSelection(config: Config, user: User, access: Access, selected?: string) {
   if (access !== "read" && access !== "upload") return undefined;
   const acrossPartners = user?.permissions.includes(access === "read" ? "reports.read_all" : "partner.upload_all");
   const partner = acrossPartners ? selected : user?.partnerId;
@@ -410,6 +431,33 @@ function partnerSelection(config: Config, user: User | null, access: Access, sel
   const token = access === "upload" ? uploadToken : readToken;
   if (!token) throw new HttpError(403, "Операция недоступна для выбранного партнёра.");
   return { partner, token, readToken };
+}
+
+async function checkHealth(config: Config, user: User, request: Request, id: string, operation: Operation) {
+  const { params, partnerId } = await readJsonRequest(request);
+  prepareParameters(operation.path, [], params);
+  const scope = operation.access === "intake-health" ? partnerSelection(config, user, "upload", partnerId) : undefined;
+  if (id === "airflow-health") {
+    const data = await airflowHealth();
+    return json({ data, db_elapsed_ms: null }, data.ready ? 200 : 503);
+  }
+  const response = await requestApplication(config, operation.path, {
+    headers: scope && partnerHeaders(scope.partner, scope.token),
+    signal: AbortSignal.timeout(8000),
+  }).catch(() => null);
+  if (response && (!scope || response.headers.get("x-a1-partner") === scope.partner)) {
+    const payload: unknown = await response.json().catch(() => null);
+    if (response.ok && isRecord(payload) && isRecord(payload.data)) {
+      if (id === "health" && payload.data.ready === 1) {
+        const elapsed = typeof payload.db_elapsed_ms === "number" ? payload.db_elapsed_ms : null;
+        return json({ data: { ready: 1 }, db_elapsed_ms: elapsed });
+      }
+      if (payload.data.ready === true) return json({ data: { ready: true }, db_elapsed_ms: null });
+    }
+  } else {
+    await response?.body?.cancel();
+  }
+  return json({ data: { ready: false }, db_elapsed_ms: null }, 503);
 }
 
 function partnerHeaders(partner: string, token: string) {
@@ -441,14 +489,10 @@ export async function applicationOperation(request: Request, id: string) {
   if (!Object.hasOwn(operations, id)) throw new HttpError(404, "Операция недоступна.");
   const operation = operations[id];
   const config = getConfig();
-  let user: User | null = null;
-  if (operation.access !== "public" && !(operation.access === "reports" && config.mode === "demo")) {
-    user = await requireUser(request);
-    if (!permits(operation.access, config.mode, user)) {
-      throw new HttpError(403, "Недостаточно прав для выполнения запроса.");
-    }
-  }
+  const user = await requireUser(request);
+  if (!permits(operation.access, user)) throw new HttpError(403, "Недостаточно прав для выполнения запроса.");
   ensureOrigin(request);
+  if (operation.health) return checkHealth(config, user, request, id, operation);
 
   const headers = new Headers({ accept: "application/json" });
   let path = operation.path;
