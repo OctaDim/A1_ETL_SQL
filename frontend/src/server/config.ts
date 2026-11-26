@@ -3,7 +3,10 @@ import { dirname, isAbsolute, join } from "node:path";
 import { HttpError, record } from "./http.ts";
 import { validPasswordHash } from "./password.ts";
 
-export const permissions = ["partner.upload", "partner.read", "partner.upload_all", "reports.read_all", "airflow.read", "airflow.trigger"] as const;
+export const permissions = [
+  "partner.upload", "partner.read", "partner.upload_all", "reports.read_all",
+  "airflow.read", "airflow.trigger", "services.admin_links",
+] as const;
 export type Permission = typeof permissions[number];
 export const loginPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const partnerPattern = /^[a-zA-Z0-9_-]{1,64}$/;

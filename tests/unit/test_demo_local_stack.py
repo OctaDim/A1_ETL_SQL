@@ -78,6 +78,9 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
         "partner-111": "TestPassword-111", "partner-333": "TestPassword-222",
     }
     assert list(passwords) == ["administrator-a1", "specialist-a1", "partner-111", "partner-333"]
+    assert [entry["description"] for entry in accounts["frontend"]] == [
+        "Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр 1 (Тестовый)", "Партнёр 2 (Тестовый)",
+    ]
     for user in frontend["users"]:
         algorithm, salt, expected = user["passwordHash"].split(":")
         assert algorithm == "scrypt"
@@ -94,7 +97,9 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
     }
     role_by_login = {u["login"]: set(u["permissions"]) for u in frontend["users"]}
     assert role_by_login["specialist-a1"] == {"airflow.read", "reports.read_all", "airflow.trigger"}
-    assert role_by_login["administrator-a1"] == {*role_by_login["specialist-a1"], "partner.upload_all"}
+    assert role_by_login["administrator-a1"] == {
+        *role_by_login["specialist-a1"], "partner.upload_all", "services.admin_links",
+    }
 
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4])
@@ -125,6 +130,37 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
     assert updated[demo.FRONTEND_CONFIG]["airflow"] == frontend["airflow"]
     for filename in (ORACLE_FILE, API_FILE, demo.API_AUTH_FILE, AIRFLOW_KEYS):
         assert updated[filename] == original[filename]
+
+
+def test_demo_v5_migration_grants_links_only_to_admin_without_changing_credentials(demo_paths):
+    from scripts.local_stack import demo
+    from scripts.local_stack.config import AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, ORACLE_FILE, read_json
+
+    directory, _, _ = demo_paths
+    current = demo.prepare_demo_credentials(*demo_paths)
+    config = current[demo.FRONTEND_CONFIG]
+    old_users = [{**user, "permissions": [right for right in user["permissions"] if right != "services.admin_links"]}
+                 for user in config["users"]]
+    save_json(directory / demo.FRONTEND_CONFIG, {**config, "users": old_users})
+    old_labels = {
+        "administrator-a1": "Администратор А1", "specialist-a1": "Специалист А1",
+        "partner-111": "Тестовый партнёр 1", "partner-333": "Тестовый партнёр 2",
+    }
+    save_json(directory / demo.FRONTEND_ACCOUNTS, {
+        group: [{**account, "description": old_labels.get(account["login"], account["description"])}
+                for account in accounts]
+        for group, accounts in current[demo.FRONTEND_ACCOUNTS].items()
+    })
+    save_json(directory / demo.DEMO_PROFILE, {"profile": "demo", "version": 5})
+
+    updated = demo.prepare_demo_credentials(*demo_paths)
+    assert read_json(directory / demo.DEMO_PROFILE) == demo.DEMO_MARKER
+    assert updated[demo.FRONTEND_CONFIG] == config
+    assert [user["login"] for user in config["users"] if "services.admin_links" in user["permissions"]] == [
+        "administrator-a1",
+    ]
+    for filename in (ORACLE_FILE, API_FILE, demo.API_AUTH_FILE, AIRFLOW_USERS, AIRFLOW_KEYS, demo.FRONTEND_ACCOUNTS):
+        assert updated[filename] == current[filename]
 
 
 def test_demo_oracle_quotes_the_name_and_checks_the_ddl_password():

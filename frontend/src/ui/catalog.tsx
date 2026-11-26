@@ -108,7 +108,10 @@ function OperationView({ operation, user, demo, onLogin }: {
   const [result, setResult] = useState<AppResult<unknown>>();
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
-  const uploadForPartner = operation.id === "partner-upload" && can(user, "partner.upload_all");
+  const binaryUpload = operation.id === "partner-upload";
+  const uploadForPartner = binaryUpload && can(user, "partner.upload_all");
+  const partnerField = uploadForPartner ? "X-A1-Upload-Partner" : "partnerId";
+  const fileField = binaryUpload ? "body" : "file";
   const selectPartner = operation.allowed && (uploadForPartner || (can(user, "reports.read_all") &&
     operation.id.startsWith("partner-") && operation.method.toUpperCase() === "GET"));
   const partners = useEndpoint<PartnerChoices>("partners", { enabled: selectPartner });
@@ -124,8 +127,8 @@ function OperationView({ operation, user, demo, onLogin }: {
       const value = form.get(field.name);
       if (typeof value === "string" && value !== "") params[field.name] = value;
     }
-    const picked = form.get("__partner");
-    const file = form.get("__file");
+    const picked = selectPartner ? form.get(partnerField) : null;
+    const file = operation.body === "file" ? form.get(fileField) : null;
     setResult(undefined);
     setError(undefined);
     setBusy(true);
@@ -176,11 +179,11 @@ function OperationView({ operation, user, demo, onLogin }: {
       {operation.allowed ? <form onSubmit={(event) => void send(event)}>
         <div className="toolbar catalog-fields">
           {fields.map((parameter) => <ParameterInput key={parameter.in + ":" + parameter.name} parameter={parameter} />)}
-          {selectPartner && <label>Партнёр<select name="__partner" required>
+          {selectPartner && <label><code>{partnerField}</code><select name={partnerField} required>
             <option value="">Выберите партнёра</option>
             {choices?.map((id) => <option key={id} value={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>}
-          {operation.body === "file" && <label>Файл<input type="file" name="__file" required /></label>}
+          {operation.body === "file" && <label><code>{fileField}</code><input type="file" name={fileField} required /></label>}
         </div>
         <ErrorNotice error={partners.error} />
         <button type="submit" className="button primary"

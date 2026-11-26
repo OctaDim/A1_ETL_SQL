@@ -1,10 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import { useState, type FormEvent } from "react";
 import { AirflowPanel } from "./airflow";
 import { Catalog } from "./catalog";
 import { can, partnerLabel, postJson, requestJson, type DemoAccount, type Session, type User } from "./client";
-import { ErrorNotice, Modal, Notice, Table, Tabs } from "./components";
+import { ErrorNotice, Icon, Modal, Notice, Table, Tabs } from "./components";
 import { Partners, ReportBrowser } from "./partners";
 import { useEndpoint } from "./query";
 
@@ -80,7 +81,10 @@ export function Workspace() {
       </div>
     </header>
     {active && <nav className="nav-bar" aria-label="Основная навигация">
-      <div className="container"><Tabs tabs={tabs} value={active} onChange={setTab} /></div>
+      <div className="container workspace-navigation">
+        <Tabs tabs={tabs} value={active} onChange={setTab} />
+        {session.value?.links && <ServiceLinks links={session.value.links} demo={isDemo} />}
+      </div>
     </nav>}
     <main id="workspace" className="container workspace">
       <ErrorNotice error={session.error} onRetry={() => setRevision((value) => value + 1)} />
@@ -91,7 +95,7 @@ export function Workspace() {
         {active !== "etl" && <div className="page-title"><h1>{sections[active].title}</h1><p>{sections[active].description}</p></div>}
         {active === "partners" && user && <Partners key={user.login} user={user} demo={isDemo} />}
         {active === "etl" && user && <EtlWorkspace key={user.login} reports={reportPermission}
-          readAirflow={readAirflow} triggerAirflow={triggerAirflow} links={session.value?.links ?? null} demo={isDemo} />}
+          readAirflow={readAirflow} triggerAirflow={triggerAirflow} demo={isDemo} />}
         {active === "catalog" && user && <Catalog key={user.login} user={user} demo={isDemo} onLogin={() => openLogin()} />}
         {active === "demo" && showDemoLogin && <DemoCredentials onChoose={openLogin} />}
       </section>}
@@ -108,8 +112,27 @@ export function Workspace() {
   </>;
 }
 
-function EtlWorkspace({ reports, readAirflow, triggerAirflow, links, demo }: {
-  reports: boolean; readAirflow: boolean; triggerAirflow: boolean; links: Session["links"]; demo: boolean;
+function ServiceLinks({ links, demo }: { links: NonNullable<Session["links"]>; demo: boolean }) {
+  const airflowHint = demo
+    ? "Пароль для входа в Airflow хранится в .local/secrets/airflow-passwords.json."
+    : "Логин и пароль для Airflow выдаёт администратор установки.";
+  const destinations = [
+    { label: "Перейти в Airflow", href: links.airflow, title: airflowHint },
+    { label: "Перейти в DAG", href: links.dag, title: airflowHint },
+    ...(links.apiDocs ? [
+      { label: "Перейти в Swagger", href: links.apiDocs.swagger },
+      { label: "Перейти в ReDoc", href: links.apiDocs.redoc },
+    ] : []),
+  ];
+  return <div className="workspace-links" role="group" aria-label="Ссылки на сервисы">
+    {destinations.map(({ href, label, title }) => <a key={label} href={href} title={title} target="_blank" rel="noreferrer">
+      {label}<Icon name="out" />
+    </a>)}
+  </div>;
+}
+
+function EtlWorkspace({ reports, readAirflow, triggerAirflow, demo }: {
+  reports: boolean; readAirflow: boolean; triggerAirflow: boolean; demo: boolean;
 }) {
   const airflow = readAirflow || triggerAirflow;
   const [section, setSection] = useState<"reports" | "airflow">(reports ? "reports" : "airflow");
@@ -119,15 +142,16 @@ function EtlWorkspace({ reports, readAirflow, triggerAirflow, links, demo }: {
       <div><h1>{sections.etl.title}</h1><p>{sections.etl.description}</p></div>
       <div className="actions etl-actions" role="group" aria-label="Разделы ETL">
         {reports && <button type="button" className="button secondary" aria-pressed={section === "reports"}
-          onClick={() => setSection("reports")}>Отчёты по файлам партнёров</button>}
+          onClick={() => setSection("reports")}>Отчёты по файлам партнёров<Icon name="files" /></button>}
         {airflow && <button type="button" className="button secondary" aria-pressed={section === "airflow"}
-          onClick={() => setSection("airflow")}>Отчёты по запускам Airflow</button>}
+          onClick={() => setSection("airflow")}>Отчеты по запускам AIRFLOW
+          <Image className="airflow-mark" src="/airflow-icon.svg" alt="" width={18} height={18} unoptimized />
+        </button>}
       </div>
     </div>
     <div className="workspace-grid">
       {reports && <ReportBrowser active={section === "reports"} demo={demo} />}
-      {airflow && <AirflowPanel active={section === "airflow"} read={readAirflow} trigger={triggerAirflow}
-        links={links} demo={demo} />}
+      {airflow && <AirflowPanel active={section === "airflow"} read={readAirflow} trigger={triggerAirflow} />}
     </div>
   </>;
 }
@@ -180,7 +204,7 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
     <Notice tone="warning">
       <p>Для быстрого заполнения полей учетных записей нажмите &apos;Войти&apos; справа от роли.{" "}
         <strong>Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей,
-          учетные демо-записи должны быть полностью удалены из системы.</strong>{" "}Хэширование осуществляется.</p>
+          учетные демо-записи должны быть полностью удалены из системы.</strong>{" "}Хэширование уже применяется.</p>
     </Notice>
     <Table label="Вход в админ-панель" rows={frontend} rowKey={(row) => row.login}
       empty="Данные для входа недоступны." columns={[

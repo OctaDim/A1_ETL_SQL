@@ -75,7 +75,7 @@ export function Notice({ children, tone = "neutral" }: {
 export function Timing({ milliseconds }: { milliseconds?: number | null }) {
   if (milliseconds === undefined) return null;
   return <span className="timing">
-    {milliseconds === null ? "Замер Oracle отсутствует" : <>Oracle DB: <strong>{milliseconds}</strong> мс</>}
+    {milliseconds === null ? "Замер Oracle отсутствует" : <>Oracle DB - <strong>{milliseconds}</strong> мс</>}
   </span>;
 }
 
@@ -164,9 +164,9 @@ export function DateFilter({ value, onChange, children }: {
   }
   return <div className="filter">
     <form className="toolbar" onSubmit={submit} aria-describedby={id}>
-      <label>С<input type="date" required name="from" value={draft.from}
+      <label className="date-field"><span>С</span><input type="date" required name="from" value={draft.from}
         onChange={(event) => setDraft({ ...draft, from: event.target.value })} /></label>
-      <label>До<input type="date" required name="to" value={draft.to}
+      <label className="date-field"><span>До</span><input type="date" required name="to" value={draft.to}
         onChange={(event) => setDraft({ ...draft, to: event.target.value })} /></label>
       {children}
       <button className="button secondary" type="submit">Применить</button>

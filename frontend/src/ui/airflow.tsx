@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { formatTime, TIME_ZONE } from "./calendar";
-import { postJson, requestJson, type Session } from "./client";
+import { postJson, requestJson } from "./client";
 import { ErrorNotice, Icon, Modal, Notice, Pager, Status, Table } from "./components";
 import { PAGE_SIZE } from "./file-detail";
 import { useEndpoint } from "./query";
@@ -31,8 +31,8 @@ function runDuration(run: Run) {
 
 const runPath = (id: string) => "airflow/runs/" + encodeURIComponent(id);
 
-export function AirflowPanel({ active, read, trigger, links, demo }: {
-  active: boolean; read: boolean; trigger: boolean; links: Session["links"]; demo: boolean;
+export function AirflowPanel({ active, read, trigger }: {
+  active: boolean; read: boolean; trigger: boolean;
 }) {
   const [selection, setSelection] = useState<string | null>();
   const [created, setCreated] = useState<Run>();
@@ -71,28 +71,7 @@ export function AirflowPanel({ active, read, trigger, links, demo }: {
     <section className="surface" aria-labelledby="airflow-runs-heading">
       <div className="surface-head">
         <div><h2 id="airflow-runs-heading">Запуски Airflow</h2><code className="context-code">partner_charges</code></div>
-        <div className="actions">
-          {links && <>
-            <a className="button secondary small" href={links.airflow} target="_blank" rel="noreferrer">
-              Открыть Airflow<Icon name="out" />
-            </a>
-            <a className="button secondary small" href={links.dag} target="_blank" rel="noreferrer">
-              Открыть DAG<Icon name="out" />
-            </a>
-            {links.apiDocs && <>
-              <a className="button secondary small" href={links.apiDocs.swagger} target="_blank" rel="noreferrer">
-                Открыть Swagger<Icon name="out" />
-              </a>
-              <a className="button secondary small" href={links.apiDocs.redoc} target="_blank" rel="noreferrer">
-                Открыть ReDoc<Icon name="out" />
-              </a>
-            </>}
-          </>}
-        </div>
       </div>
-      {links && <p className="hint">{demo
-        ? <>Пароль для входа в Airflow хранится в <code>.local/secrets/airflow-passwords.json</code>.</>
-        : "Логин и пароль для Airflow выдаёт администратор установки."}</p>}
       {trigger && <ProcessingActions onStart={() => setConfirm(true)} />}
       {created && <Notice tone="success"><strong>Запуск создан</strong> <code>{created.id}</code>
         <button className="button secondary small" type="button" onClick={() => setSelection(created.id)}>Открыть статус</button>

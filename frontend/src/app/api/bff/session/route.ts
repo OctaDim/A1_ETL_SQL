@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export function GET(request: Request) {
   return route(async () => {
     const user = await getUser(request);
-    const links = user?.permissions.includes("airflow.read") ? getConfig().links : null;
+    const links = user?.permissions.includes("services.admin_links") ? getConfig().links : null;
     return json({ user, demo: demoAllowed(request), links });
   });
 }

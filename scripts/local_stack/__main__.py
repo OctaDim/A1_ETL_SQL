@@ -349,7 +349,11 @@ def start(args, local, stack, processes):
     if args.demo:
         if profile_version and profile_version != DEMO_MARKER["version"]:
             print("Обновляем учётные записи локального демопрофиля", flush=True)
-            services = ("frontend", *reversed(AIRFLOW_PROCESSES), "api") if profile_version == 1 else ("frontend", "airflow-api")
+            services = ("frontend",)
+            if profile_version == 1:
+                services += (*reversed(AIRFLOW_PROCESSES), "api")
+            elif profile_version < 5:
+                services += ("airflow-api",)
             for name in services:
                 processes.stop(name)
         if not processes.active("frontend"):

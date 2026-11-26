@@ -26,7 +26,7 @@ try {
   const warningEmphasis = "Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, " +
     "учетные демо-записи должны быть полностью удалены из системы.";
   const warningText = "Для быстрого заполнения полей учетных записей нажмите 'Войти' справа от роли. " +
-    warningEmphasis + " Хэширование осуществляется.";
+    warningEmphasis + " Хэширование уже применяется.";
   const demoWarning = page.locator(".notice-warning").filter({ hasText: warningText });
   await demoWarning.waitFor();
   assert.equal((await demoWarning.innerText()).replace(/\s+/g, " ").trim(), warningText);
@@ -45,7 +45,7 @@ try {
   const demoTable = page.getByRole("table", { name: "Вход в админ-панель" });
   assert.equal(await demoTable.getByRole("button", { name: "Войти" }).count(), 4);
   assert.deepEqual(await demoTable.locator("tbody tr td:first-child").allTextContents(),
-    ["Администратор А1", "Специалист А1", "Тестовый партнёр 1", "Тестовый партнёр 2"]);
+    ["Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр 1 (Тестовый)", "Партнёр 2 (Тестовый)"]);
   assert.deepEqual(await demoTable.getByRole("columnheader").allTextContents(), ["Роль", "Логин", "Действие"]);
   const demoText = await demoTable.innerText();
   assert.ok(Object.values(credentials).every((password) => !demoText.includes(password)));
@@ -113,6 +113,7 @@ try {
     await apiTab.click();
     await page.getByRole("heading", { name: "Сводка по CSV" }).waitFor();
     assert.match(await page.locator(".operation-item").first().innerText(), /Сводка по CSV/);
+    assert.equal(await page.locator('input[type="file"][name="file"]').evaluate((input) => input.labels[0].textContent), "file");
     assert.equal(await page.getByText("Загрузить файл партнёра", { exact: true }).count(), Number(upload));
     for (const title of forbidden) assert.equal(await page.getByText(title, { exact: true }).count(), 0);
     const tabStyles = await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => {
@@ -138,6 +139,7 @@ try {
 
   stage = "вход с демовкладки и загрузка через браузер";
   await login("partner-111", true);
+  assert.equal((await (await page.request.get(bff + "session")).json()).links, null);
   assert.equal(await page.locator("header .identity-name small").innerText(), "local-demo-a");
   assert.equal(await page.locator("#panel-partners .context-code").innerText(), "local-demo-a");
   await page.reload();
@@ -214,13 +216,44 @@ try {
   await login("administrator-a1", true);
   assert.deepEqual(await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.id)),
     ["tab-partners", "tab-etl", "tab-catalog"]);
+  const adminSession = await (await page.request.get(bff + "session")).json();
+  const adminLinks = page.getByRole("group", { name: "Ссылки на сервисы" });
+  for (const [name, address, path, title] of [
+    ["Перейти в Airflow", adminSession.links.airflow, "/"],
+    ["Перейти в DAG", adminSession.links.dag, "/dags/partner_charges"],
+    ["Перейти в Swagger", adminSession.links.apiDocs.swagger, "/docs", "Swagger UI"],
+    ["Перейти в ReDoc", adminSession.links.apiDocs.redoc, "/redoc", "ReDoc"],
+  ]) {
+    const link = adminLinks.getByRole("link", { name, exact: true });
+    assert.equal(await link.getAttribute("href"), address);
+    assert.equal(new URL(address).pathname, path);
+    if (title) {
+      const [popup] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+      await popup.waitForURL(address, { waitUntil: "commit" });
+      const docs = await page.request.get(address);
+      assert.equal(docs.status(), 200);
+      assert.ok((await docs.text()).includes(title));
+      await popup.close();
+    }
+  }
+  const airflowUiAccount = demoCredentials.airflow[0];
+  const airflowUiToken = await page.request.post(new URL("/auth/token", adminSession.links.airflow).href, {
+    data: { username: airflowUiAccount.login, password: airflowUiAccount.password },
+  });
+  assert.equal(airflowUiToken.status(), 201);
+  await airflowUiToken.dispose();
   await catalogue({ healthChecks: staffChecks, upload: true, forbidden: ["Готовность приёма файлов"] });
   await page.locator(".operation-list").getByText("Загрузки партнёра", { exact: true }).click();
-  const catalogPicker = page.locator('select[name="__partner"]');
+  const catalogPicker = page.locator('select[name="partnerId"]');
   const firstCatalogPartner = catalogPicker.locator('option[value="local-demo"]');
   assert.equal(await firstCatalogPartner.textContent(), "local-demo-a");
+  assert.equal(await catalogPicker.locator("xpath=..").locator("code").innerText(), "partnerId");
+  assert.equal(await page.locator('label:has(input[name="offset"]) code').innerText(), "offset");
   await catalogPicker.selectOption({ label: "local-demo-a" });
   assert.equal(await catalogPicker.inputValue(), "local-demo");
+  await page.locator(".operation-list").getByText("Загрузить файл партнёра", { exact: true }).click();
+  assert.equal(await page.locator('label:has(select[name="X-A1-Upload-Partner"]) code').innerText(), "X-A1-Upload-Partner");
+  assert.equal(await page.locator('label:has(input[type="file"][name="body"]) code').innerText(), "body");
   assert.equal((await uploadTo()).status(), 422);
   assert.equal((await uploadTo("unknown-partner")).status(), 422);
   await page.getByRole("tab", { name: "Партнёры" }).click();
@@ -242,6 +275,7 @@ try {
   assert.equal(await page.getByText(/partner_(upload|read)_token/).count(), 0);
 
   await login("specialist-a1", true);
+  assert.equal(await adminLinks.count(), 0);
   assert.equal((await uploadTo("local-demo")).status(), 403);
   const partners = await page.request.get(bff + "partners");
   assert.deepEqual(new Set((await partners.json()).partners), new Set(["local-demo", "local-demo-b"]));
@@ -251,7 +285,7 @@ try {
   assert.equal(ownedFile.filename, filename);
   assert.equal(ownedFile.checksum, createHash("sha256").update(csv).digest("hex"));
   assert.equal((await detail("local-demo-b")).status(), 404);
-  const session = await (await page.request.get(bff + "session")).json();
+  assert.equal((await (await page.request.get(bff + "session")).json()).links, null);
 
   stage = "последний отчёт партнёра выбран по умолчанию";
   const tabIds = await page.getByRole("navigation", { name: "Основная навигация" }).getByRole("tab")
@@ -260,6 +294,12 @@ try {
   const sections = page.getByRole("group", { name: "Разделы ETL" });
   const reportsButton = sections.getByRole("button", { name: "Отчёты по файлам партнёров", pressed: true });
   await reportsButton.waitFor();
+  assert.equal(await reportsButton.locator(".icon").count(), 1);
+  for (const field of ["from", "to"]) {
+    const date = page.locator(`#panel-etl input[type="date"][name="${field}"]`);
+    assert.ok(await date.evaluate((input) =>
+      input.getBoundingClientRect().left > input.previousElementSibling.getBoundingClientRect().right));
+  }
   const reportPicker = page.locator(".report-selectors select").first();
   await reportPicker.locator("option").nth(1).waitFor({ state: "attached" });
   assert.deepEqual(await reportPicker.locator("option").allTextContents(), ["local-demo-a", "local-demo-b"]);
@@ -268,7 +308,8 @@ try {
   const report = page.getByRole("region", { name: "Отчёт по файлу" });
   await firstFile.getByRole("button", { name: latest.filename, exact: true, pressed: true }).waitFor();
   await report.getByText(latest.file_id, { exact: true }).waitFor();
-  await page.locator("#panel-etl .timing").filter({ hasText: /^Oracle DB: \d+(?:\.\d+)? мс$/ }).first().waitFor();
+  const oracleTiming = page.locator("#panel-etl .timing").filter({ hasText: /^Oracle DB - \d+(?:\.\d+)? мс$/ }).first();
+  assert.match(await oracleTiming.locator("strong").innerText(), /^\d+(?:\.\d+)?$/);
   const fileViewport = page.getByRole("region", { name: "Файлы", exact: true });
   const fileWindow = await fileViewport.evaluate((element) => {
     const rows = element.querySelectorAll("tbody tr");
@@ -287,32 +328,16 @@ try {
     return result;
   });
   assert.deepEqual(scrollResult, { moved: true, sameHeader: true });
-  const airflowsButton = sections.getByRole("button", { name: "Отчёты по запускам Airflow" });
+  const airflowsButton = sections.getByRole("button", { name: "Отчеты по запускам AIRFLOW", exact: true });
+  const airflowIcon = airflowsButton.locator("img[alt='']");
+  assert.ok(await airflowIcon.evaluate(async (image) => {
+    await image.decode();
+    return image.naturalWidth > 0;
+  }));
   await airflowsButton.click();
   await fileViewport.waitFor({ state: "hidden" });
 
-  stage = "ссылки Swagger и ReDoc рядом с Airflow";
   const airflowPanel = page.getByRole("region", { name: "Запуски Airflow", exact: true });
-  for (const [name, address, path, title] of [
-    ["Открыть Swagger", session.links.apiDocs.swagger, "/docs", "Swagger UI"],
-    ["Открыть ReDoc", session.links.apiDocs.redoc, "/redoc", "ReDoc"],
-  ]) {
-    const link = airflowPanel.getByRole("link", { name, exact: true });
-    assert.equal(new URL(address).pathname, path);
-    const [popup] = await Promise.all([page.waitForEvent("popup"), link.click()]);
-    await popup.waitForURL(address, { waitUntil: "commit" });
-    const docs = await page.request.get(address);
-    assert.equal(docs.status(), 200);
-    assert.ok((await docs.text()).includes(title));
-    await popup.close();
-  }
-
-  const airflowUiAccount = demoCredentials.airflow[0];
-  const airflowUiToken = await page.request.post(new URL("/auth/token", session.links.airflow).href, {
-    data: { username: airflowUiAccount.login, password: airflowUiAccount.password },
-  });
-  assert.equal(airflowUiToken.status(), 201);
-  await airflowUiToken.dispose();
 
   stage = "настройка расписания Airflow";
   const schedulePath = bff + "airflow/schedule";
