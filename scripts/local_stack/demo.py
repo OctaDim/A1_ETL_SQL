@@ -16,8 +16,8 @@ from zoneinfo import ZoneInfo
 from oracle.launcher import ROOT, SECRET_NAMES, generate_password, write_private
 
 from .config import (
-    AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, DEMO_OPERATOR, DEMO_OPERATOR_PASSWORD, ORACLE_FILE,
-    owned_directory, read_credentials, read_json, save_json,
+    AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, DEMO_ADMINISTRATOR, DEMO_ADMINISTRATOR_PASSWORD,
+    DEMO_OPERATOR, DEMO_OPERATOR_PASSWORD, ORACLE_FILE, owned_directory, read_credentials, read_json, save_json,
 )
 
 DEMO_PROFILE = "demo-profile.json"
@@ -25,14 +25,16 @@ API_AUTH_FILE = "api-auth.json"
 FRONTEND_CONFIG = "frontend-services.json"
 FRONTEND_ACCOUNTS = "frontend-test-users.json"
 FRONTEND = ROOT / "frontend"
-DEMO_MARKER = {"profile": "demo", "version": 4}
-LEGACY_DEMO_MARKERS = tuple({"profile": "demo", "version": version} for version in (1, 2, 3))
+DEMO_MARKER = {"profile": "demo", "version": 5}
+LEGACY_DEMO_MARKERS = tuple({"profile": "demo", "version": version} for version in range(1, 5))
 PARTNER_USERS = {"partner-111": "local-demo", "partner-333": "local-demo-b"}
 BFF_AIRFLOW_USERS = {"read": "bff-reader", "trigger": "bff-trigger"}
 # Published fixtures for the loopback demo only. Service credentials are generated separately.
 DEMO_PASSWORDS = {
-    "partner-111": "TestPassword-111", "partner-333": "TestPassword-222", DEMO_OPERATOR: DEMO_OPERATOR_PASSWORD,
+    DEMO_ADMINISTRATOR: DEMO_ADMINISTRATOR_PASSWORD, DEMO_OPERATOR: DEMO_OPERATOR_PASSWORD,
+    "partner-111": "TestPassword-111", "partner-333": "TestPassword-222",
 }
+DEMO_STAFF = (DEMO_ADMINISTRATOR, DEMO_OPERATOR)
 
 
 def check_profile(directory, oracle_state, stack, *, demo):
@@ -66,11 +68,13 @@ def password_hash(password):
 
 
 def demo_logins():
+    staff_permissions = ["reports.read_all", "airflow.read", "airflow.trigger"]
     accounts = [
-        (login, partner, ["partner.read", "partner.upload"], f"Тестовый партнёр {index}")
-        for index, (login, partner) in enumerate(PARTNER_USERS.items(), 1)
+        (DEMO_ADMINISTRATOR, None, ["partner.upload_all", *staff_permissions], "Администратор А1"),
+        (DEMO_OPERATOR, None, staff_permissions, "Специалист А1"),
+        *((login, partner, ["partner.read", "partner.upload"], f"Тестовый партнёр {index}")
+          for index, (login, partner) in enumerate(PARTNER_USERS.items(), 1)),
     ]
-    accounts.append((DEMO_OPERATOR, None, ["reports.read_all", "airflow.read", "airflow.trigger"], "Оператор"))
     users = []
     frontend_logins = []
     for login, partner, permissions, description in accounts:
@@ -80,12 +84,12 @@ def demo_logins():
             user["partnerId"] = partner
         users.append(user)
         frontend_logins.append({"login": login, "password": password, "description": description})
-    return users, {"frontend": frontend_logins, "airflow": [frontend_logins[-1]]}
+    return users, {"frontend": frontend_logins, "airflow": [row for row in frontend_logins if row["login"] in DEMO_STAFF]}
 
 
 def demo_documents():
     passwords = {user: secrets.token_urlsafe(24) for user in BFF_AIRFLOW_USERS.values()}
-    passwords[DEMO_OPERATOR] = DEMO_PASSWORDS[DEMO_OPERATOR]
+    passwords.update({login: DEMO_PASSWORDS[login] for login in DEMO_STAFF})
     partner_tokens = {
         partner: {"readToken": secrets.token_urlsafe(32), "uploadToken": secrets.token_urlsafe(32)}
         for partner in PARTNER_USERS.values()
@@ -139,7 +143,7 @@ def prepare_demo_credentials(directory, oracle_state, stack):
         airflow = read_json(directory / AIRFLOW_USERS)
         validate_airflow_accounts(frontend, airflow)
         updated = {login: airflow[login] for login in BFF_AIRFLOW_USERS.values()}
-        updated[DEMO_OPERATOR] = DEMO_PASSWORDS[DEMO_OPERATOR]
+        updated.update({login: DEMO_PASSWORDS[login] for login in DEMO_STAFF})
         users, accounts = demo_logins()
         save_json(directory / FRONTEND_CONFIG, {**frontend, "profile": "demo", "users": users})
         save_json(directory / FRONTEND_ACCOUNTS, accounts)
@@ -283,6 +287,7 @@ def ready_frontend(opener, port, accounts):
     for login, endpoint, args, key in (
         *[(login, "app/partner-files", {"params": params}, "data") for login in PARTNER_USERS],
         (DEMO_OPERATOR, "airflow/runs?limit=1", None, "runs"),
+        (DEMO_ADMINISTRATOR, "partners", None, "uploadPartners"),
     ):
         profile, headers = frontend_request(
             opener, origin, "login", data={"login": login, "password": credentials[login]},
@@ -298,6 +303,8 @@ def ready_frontend(opener, port, accounts):
         try:
             result, _ = frontend_request(opener, origin, endpoint, data=args, cookie=cookie)
             if not isinstance(result, dict) or not isinstance(result.get(key), list):
+                return False
+            if login == DEMO_ADMINISTRATOR and set(result[key]) != set(PARTNER_USERS.values()):
                 return False
         finally:
             frontend_request(opener, origin, "logout", cookie=cookie, method="POST")

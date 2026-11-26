@@ -369,9 +369,9 @@ def start(args, local, stack, processes):
     start_oracle(state, ports["oracle"], secrets_dir, secrets)
     env = runtime_environment(secrets_dir, state, demo=args.demo)
     if args.demo:
-        print("Настраиваем и проверяем доступ оператора к Oracle", flush=True)
+        print("Настраиваем и проверяем доступ администратора и специалиста к Oracle", flush=True)
         logged_command([sys.executable, "-m", "scripts.local_stack.demo_oracle"],
-                       processes.log_path("api-demo-oracle"), env=env, label="Не удалось подтвердить вход оператора в Oracle")
+                       processes.log_path("api-demo-oracle"), env=env, label="Не удалось подтвердить вход сотрудников в Oracle")
         print("Готовим тестовые CSV: 15 для первого партнёра и 10 для второго", flush=True)
         logged_command([sys.executable, "-m", "scripts.local_stack.demo_fixtures"],
                        processes.log_path("api-demo-fixtures"), env=env, label="Не удалось подготовить тестовые CSV")

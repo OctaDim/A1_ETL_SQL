@@ -1,14 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { defaultDateRange, formatTime } from "./calendar";
-import { can, execute, type AppResult, type Params, type User } from "./client";
+import { can, execute, type AppResult, type Params, type PartnerChoices, type User } from "./client";
 import { DateFilter, ErrorNotice, Icon, Notice, Pager, Status, Table, Timing, type Column } from "./components";
 import { callColumns, FileDetail, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
 import { useEndpoint, useOperation } from "./query";
 
 type UploadReceipt = { file_id: string; state: string; upload_complete?: boolean };
 
-function UploadForm({ onReceived, demo }: {
-  onReceived: (receipt: AppResult<UploadReceipt>, filename: string) => void; demo: boolean;
+function UploadForm({ onReceived, partnerId, uploadPartners, choosePartner }: {
+  onReceived: (receipt: AppResult<UploadReceipt>, filename: string) => void;
+  partnerId?: string;
+  uploadPartners?: string[];
+  choosePartner?: (partnerId: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
@@ -21,9 +24,10 @@ function UploadForm({ onReceived, demo }: {
     setError(undefined);
     setBusy(true);
     try {
-      const result = await execute<UploadReceipt>("partner-upload", { file });
+      const result = await execute<UploadReceipt>("partner-upload", { file, partnerId });
       onReceived(result, file.name);
-      form.reset();
+      const fileInput = form.elements.namedItem("file");
+      if (fileInput instanceof HTMLInputElement) fileInput.value = "";
     } catch (error) {
       setError(error instanceof Error ? error : new Error("Загрузить файл не удалось."));
     } finally {
@@ -34,13 +38,17 @@ function UploadForm({ onReceived, demo }: {
   return <section className="surface upload-panel">
     <div className="surface-head"><h2>Новая загрузка</h2></div>
     <form className="upload-form" onSubmit={(event) => void upload(event)}>
+      {choosePartner && <label>Партнёр для загрузки<select value={partnerId ?? ""} required disabled={busy}
+        onChange={(event) => choosePartner(event.target.value)}>
+        <option value="">Выберите партнёра</option>
+        {uploadPartners?.map((id) => <option value={id} key={id}>{id}</option>)}
+      </select></label>}
       <label>Файл для ETL<input type="file" name="file" required /></label>
-      <button className="button primary" type="submit" disabled={busy}>
+      <button className="button primary" type="submit" disabled={busy || Boolean(choosePartner && !partnerId)}>
         <Icon name="upload" />{busy ? "Отправляем…" : "Загрузить файл"}
       </button>
     </form>
     <p className="hint">ETL проверит формат и содержимое после приёма файла.</p>
-    {demo && <p className="hint">Поле <code>partner_upload_token</code> в <code>.local/secrets/api-tokens.json</code> задаёт серверный токен загрузки.</p>}
     <ErrorNotice error={error} />
   </section>;
 }
@@ -58,19 +66,30 @@ function fileColumns(onSelect: (id: string) => void, selected?: string | null): 
   ];
 }
 
-export function Partners({ user, demo }: { user: User; demo: boolean }) {
+export function Partners({ user }: { user: User }) {
   const [range, setRange] = useState(defaultDateRange);
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<string>();
   const [receipt, setReceipt] = useState<{ result: AppResult<UploadReceipt>; filename: string }>();
-  const mayRead = can(user, "partner.read");
+  const [chosen, setChosen] = useState("");
+  const uploadAll = can(user, "partner.upload_all");
+  const partners = useEndpoint<PartnerChoices>("partners", { enabled: uploadAll });
+  const partnerId = uploadAll ? chosen || undefined : undefined;
+  const mayRead = can(user, "partner.read") || Boolean(partnerId && can(user, "reports.read_all"));
   const files = useOperation<FileRow[]>("partner-files", {
     ...range, limit: String(PAGE_SIZE), offset: String(offset),
-  }, { revision, enabled: mayRead });
+  }, { partnerId, revision, enabled: mayRead });
 
   return <div className="workspace-grid">
-    {can(user, "partner.upload") && <UploadForm demo={demo} onReceived={(result, filename) => {
+    <ErrorNotice error={partners.error} />
+    {(can(user, "partner.upload") || uploadAll) && <UploadForm partnerId={partnerId}
+      uploadPartners={partners.value?.uploadPartners} choosePartner={uploadAll ? (id) => {
+        setChosen(id);
+        setOffset(0);
+        setSelected(undefined);
+        setReceipt(undefined);
+      } : undefined} onReceived={(result, filename) => {
       setReceipt({ result, filename });
       setOffset(0);
       setRevision((current) => current + 1);
@@ -85,14 +104,13 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
     </Notice>}
     {mayRead && <section className="surface">
       <div className="surface-head">
-        <div><h2>Загрузки партнёра</h2>{user.partnerId && <code className="context-code">{user.partnerId}</code>}</div>
+        <div><h2>Загрузки партнёра</h2><code className="context-code">{user.partnerId ?? partnerId}</code></div>
         <div className="actions"><Timing milliseconds={files.value?.db_elapsed_ms} />
           <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
             <Icon name="refresh" />Обновить
           </button>
         </div>
       </div>
-      {demo && <p className="hint">Поле <code>partner_read_token</code> в <code>.local/secrets/api-tokens.json</code> задаёт серверный токен чтения. Для работы в браузере используется ваша сессия.</p>}
       <DateFilter value={range} onChange={(next) => { setRange(next); setOffset(0); }} />
       {files.loading && <Notice>Загружаем файлы партнёра…</Notice>}
       <ErrorNotice error={files.error} onRetry={() => setRevision((value) => value + 1)} />
@@ -101,7 +119,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
         <Pager size={PAGE_SIZE} offset={offset} count={files.value.data.length} onChange={setOffset} />
       </>}
     </section>}
-    {mayRead && selected && <FileDetail key={selected} id={selected} onClose={() => setSelected(undefined)}
+    {mayRead && selected && <FileDetail key={selected} id={selected} partnerId={partnerId} onClose={() => setSelected(undefined)}
       received={selected === receipt?.result.data.file_id && receipt.result.data.state === "queued"} />}
   </div>;
 }

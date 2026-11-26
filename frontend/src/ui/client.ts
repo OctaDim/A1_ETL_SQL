@@ -11,6 +11,7 @@ export type Session = {
 };
 
 export type DemoAccount = { login: string; password: string; description: string };
+export type PartnerChoices = { partners: string[]; uploadPartners?: string[] };
 
 export type AppEnvelope<T> = { data: T; db_elapsed_ms: number | null };
 export type AppResult<T> = AppEnvelope<T> & { status: number };
@@ -47,6 +48,7 @@ export async function execute<T>(
     init = { method: "POST", body: file, headers: {
       "Content-Type": "application/octet-stream",
       "X-Filename-UTF8": encodeURIComponent(filename),
+      ...(partnerId && { "X-A1-Upload-Partner": partnerId }),
     } };
   } else if (file) {
     const body = new FormData();

@@ -14,7 +14,7 @@ const origin = web.origin;
 let stage = "запуск браузера";
 const privateValues = [];
 const bff = "/api/bff/";
-const demoTab = "Демо-вход в ETL-API панель";
+const demoTab = "Демонстрационный вход в ETL-API";
 let browser;
 try {
   browser = await chromium.launch();
@@ -37,11 +37,15 @@ try {
   const allAccounts = [...demoCredentials.frontend, ...demoCredentials.airflow];
   privateValues.push(...allAccounts.map((account) => account.password));
   const credentials = Object.fromEntries(demoCredentials.frontend.map((entry) => [entry.login, entry.password]));
-  assert.deepEqual(Object.keys(credentials).sort(), ["partner-111", "partner-333", "specialist-a1"]);
+  assert.deepEqual(Object.keys(credentials), ["administrator-a1", "specialist-a1", "partner-111", "partner-333"]);
   const demoTable = page.getByRole("table", { name: "Вход в админ-панель" });
-  assert.equal(await demoTable.getByRole("button", { name: "Войти" }).count(), 3);
+  assert.equal(await demoTable.getByRole("button", { name: "Войти" }).count(), 4);
   assert.deepEqual(await demoTable.locator("tbody tr td:first-child").allTextContents(),
-    ["Специалист А1", "Тестовый партнёр 1", "Тестовый партнёр 2"]);
+    ["Администратор А1", "Специалист А1", "Тестовый партнёр 1", "Тестовый партнёр 2"]);
+  assert.deepEqual(await demoTable.getByRole("columnheader").allTextContents(), ["Роль", "Логин", "Действие"]);
+  const demoText = await demoTable.innerText();
+  assert.ok(Object.values(credentials).every((password) => !demoText.includes(password)));
+  assert.equal(await page.getByRole("tab").evaluate((tab) => getComputedStyle(tab).borderRightStyle), "solid");
   const headers = { Origin: origin };
 
   async function login(name, fromDemo = false) {
@@ -62,6 +66,7 @@ try {
     if (fromDemo) {
       assert.equal(await form.getByLabel("Логин").inputValue(), name);
       assert.equal(await form.getByLabel("Пароль").inputValue(), credentials[name]);
+      assert.equal(await form.getByLabel("Пароль").getAttribute("type"), "password");
     } else {
       await form.getByLabel("Логин").fill(name);
       await form.getByLabel("Пароль").fill(credentials[name]);
@@ -157,7 +162,37 @@ try {
   assert.equal(forbidden.status(), 403);
   assert.equal((await page.request.get(bff + "airflow/schedule")).status(), 403);
   assert.equal((await page.request.patch(bff + "airflow/schedule", { headers, data: { time: "12:00" } })).status(), 403);
+  const uploadTo = (partner) => page.request.post(bff + "app/partner-upload", {
+    headers: { ...headers, "Content-Type": "application/octet-stream", "X-Filename-UTF8": "test.csv",
+      ...(partner && { "X-A1-Upload-Partner": partner }) },
+    data: csv,
+  });
+  assert.equal((await uploadTo("local-demo")).status(), 403);
+
+  stage = "загрузка администратором от имени выбранного партнёра";
+  await login("administrator-a1", true);
+  assert.deepEqual(await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.id)),
+    ["tab-demo", "tab-partners", "tab-etl", "tab-catalog"]);
+  assert.equal((await uploadTo()).status(), 422);
+  assert.equal((await uploadTo("unknown-partner")).status(), 422);
+  await page.getByRole("tab", { name: "Партнёры" }).click();
+  const adminUpload = page.getByRole("button", { name: "Загрузить файл", exact: true });
+  assert.equal(await adminUpload.isDisabled(), true);
+  await page.getByLabel("Партнёр для загрузки").selectOption("local-demo-b");
+  const adminFilename = `admin-demo-${tag}.csv`;
+  await page.getByLabel("Файл для ETL").setInputFiles({ ...file, name: adminFilename,
+    buffer: Buffer.from(csv.toString().replaceAll(tag, "admin-" + tag)) });
+  const acceptedByAdmin = page.waitForResponse((response) =>
+    response.request().method() === "POST" && response.url().endsWith("/api/bff/app/partner-upload"));
+  await adminUpload.click();
+  assert.ok([201, 202].includes((await acceptedByAdmin).status()));
+  await page.getByText(adminFilename, { exact: true }).first().waitFor();
+  assert.ok((await files({ order: "newest", limit: "1" }, "local-demo-b")).some((row) => row.filename === adminFilename));
+  assert.ok(!(await files({}, "local-demo")).some((row) => row.filename === adminFilename));
+  assert.equal(await page.getByText(/partner_(upload|read)_token/).count(), 0);
+
   await login("specialist-a1", true);
+  assert.equal((await uploadTo("local-demo")).status(), 403);
   const partners = await page.request.get(bff + "partners");
   assert.deepEqual(new Set((await partners.json()).partners), new Set(["local-demo", "local-demo-b"]));
   const owned = await detail("local-demo");
@@ -188,8 +223,8 @@ try {
     return { total: rows.length, visible: [...rows].filter((row) => row.getBoundingClientRect().top < bottom).length,
       scrolls: element.scrollHeight > element.clientHeight };
   });
-  assert.ok(fileWindow.total > 7 && fileWindow.scrolls);
-  assert.equal(fileWindow.visible, 7);
+  assert.ok(fileWindow.total > 5 && fileWindow.scrolls);
+  assert.equal(fileWindow.visible, 5);
   const scrollResult = await fileViewport.evaluate((element) => {
     const heading = element.querySelector("th");
     const before = heading.getBoundingClientRect().top;

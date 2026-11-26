@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { HttpError, record } from "./http.ts";
 import { validPasswordHash } from "./password.ts";
 
-export const permissions = ["partner.upload", "partner.read", "reports.read_all", "airflow.read", "airflow.trigger"] as const;
+export const permissions = ["partner.upload", "partner.read", "partner.upload_all", "reports.read_all", "airflow.read", "airflow.trigger"] as const;
 export type Permission = typeof permissions[number];
 export const loginPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const partnerPattern = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -88,9 +88,9 @@ function accounts(values: unknown, partners: Config["partners"]): Map<string, Ac
         value.permissions.length === 0 || value.permissions.some((p) => !permissions.includes(p)) ||
         result.has(value.login)) return invalid("users");
     const rights = value.permissions as Permission[];
-    const partnerRights = rights.some((permission) => permission.startsWith("partner."));
+    const partnerRights = rights.some((permission) => permission === "partner.upload" || permission === "partner.read");
     if (partnerRights !== (typeof value.partnerId === "string") ||
-        (partnerRights && rights.some((permission) => !permission.startsWith("partner.")))) return invalid("users");
+        (partnerRights && rights.some((permission) => permission !== "partner.upload" && permission !== "partner.read"))) return invalid("users");
     if (typeof value.partnerId === "string") {
       if (!Object.hasOwn(partners, value.partnerId) ||
           (rights.includes("partner.upload") && !partners[value.partnerId].uploadToken)) return invalid("users");

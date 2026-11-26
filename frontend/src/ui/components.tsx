@@ -80,7 +80,7 @@ export function Timing({ milliseconds }: { milliseconds?: number | null }) {
 }
 
 export type Column<Row> = { label: string; cell: (row: Row) => ReactNode; numeric?: boolean };
-const VISIBLE_TABLE_ROWS = 7;
+const VISIBLE_TABLE_ROWS = 5;
 
 export function Table<Row>({ rows, columns, rowKey, label, selectedKey, empty = "Записей за выбранный период нет." }: {
   rows: Row[];

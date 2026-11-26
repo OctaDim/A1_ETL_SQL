@@ -74,8 +74,10 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
 
     passwords = {entry["login"]: entry["password"] for entry in accounts["frontend"]}
     assert passwords == {
-        "partner-111": "TestPassword-111", "partner-333": "TestPassword-222", "specialist-a1": "TestPassword-a1:",
+        "administrator-a1": "TestPassAdmin-1", "specialist-a1": "TestPassSpec-1",
+        "partner-111": "TestPassword-111", "partner-333": "TestPassword-222",
     }
+    assert list(passwords) == ["administrator-a1", "specialist-a1", "partner-111", "partner-333"]
     for user in frontend["users"]:
         algorithm, salt, expected = user["passwordHash"].split(":")
         assert algorithm == "scrypt"
@@ -84,15 +86,18 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
         assert digest.hex() == expected
 
     visible_airflow_users = {account["login"] for account in accounts["airflow"]}
-    assert visible_airflow_users == {"specialist-a1"}
+    assert visible_airflow_users == {"administrator-a1", "specialist-a1"}
     airflow = read_json(directory / AIRFLOW_USERS)
-    assert set(airflow) == {"specialist-a1", "bff-reader", "bff-trigger"}
-    assert airflow["specialist-a1"] == passwords["specialist-a1"]
+    assert set(airflow) == {*visible_airflow_users, "bff-reader", "bff-trigger"}
+    assert {name: airflow[name] for name in visible_airflow_users} == {
+        name: passwords[name] for name in visible_airflow_users
+    }
     role_by_login = {u["login"]: set(u["permissions"]) for u in frontend["users"]}
     assert role_by_login["specialist-a1"] == {"airflow.read", "reports.read_all", "airflow.trigger"}
+    assert role_by_login["administrator-a1"] == {*role_by_login["specialist-a1"], "partner.upload_all"}
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
     from scripts.local_stack import demo
     from scripts.local_stack.config import AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, ORACLE_FILE, read_json
@@ -100,12 +105,12 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
     directory, _, _ = demo_paths
     original = demo.prepare_demo_credentials(*demo_paths)
     frontend = original[demo.FRONTEND_CONFIG]
-    airflow = {key: value for key, value in original[AIRFLOW_USERS].items() if key != "specialist-a1"}
-    legacy_login = "operator-read" if version == 1 else "operator-a1"
+    airflow = {key: value for key, value in original[AIRFLOW_USERS].items() if key not in demo.DEMO_STAFF}
+    legacy_login = {1: "operator-read", 4: "specialist-a1"}.get(version, "operator-a1")
     save_json(directory / demo.FRONTEND_CONFIG, {**frontend, "users": [{"login": legacy_login}]})
     save_json(directory / demo.FRONTEND_ACCOUNTS, {"frontend": [], "airflow": []})
     legacy_users = {"demo-viewer": "synthetic-legacy", "admin": "synthetic-legacy"} if version == 1 else {
-        "operator-a1": "synthetic-legacy",
+        legacy_login: "synthetic-legacy",
     }
     save_json(directory / AIRFLOW_USERS, {**airflow, **legacy_users})
     save_json(directory / demo.DEMO_PROFILE, {"profile": "demo", "version": version})
@@ -113,9 +118,9 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
     updated = demo.prepare_demo_credentials(*demo_paths)
     assert read_json(directory / demo.DEMO_PROFILE) == demo.DEMO_MARKER
     assert {user["login"] for user in updated[demo.FRONTEND_CONFIG]["users"]} == {
-        "partner-111", "partner-333", "specialist-a1",
+        "administrator-a1", "partner-111", "partner-333", "specialist-a1",
     }
-    assert set(updated[AIRFLOW_USERS]) == {"specialist-a1", "bff-reader", "bff-trigger"}
+    assert set(updated[AIRFLOW_USERS]) == {*demo.DEMO_STAFF, "bff-reader", "bff-trigger"}
     assert updated[demo.FRONTEND_CONFIG]["partners"] == frontend["partners"]
     assert updated[demo.FRONTEND_CONFIG]["airflow"] == frontend["airflow"]
     for filename in (ORACLE_FILE, API_FILE, demo.API_AUTH_FILE, AIRFLOW_KEYS):
@@ -123,11 +128,16 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
 
 
 def test_demo_oracle_quotes_the_name_and_checks_the_ddl_password():
-    from scripts.local_stack.demo_oracle import create_operator_statement
+    from scripts.local_stack.demo_oracle import password_statement
 
-    assert create_operator_statement("DemoExample-a1:") == 'CREATE USER "specialist-a1" IDENTIFIED BY "DemoExample-a1:"'
+    assert password_statement("CREATE", "specialist-a1", "DemoExample-a1:") == (
+        'CREATE USER "specialist-a1" IDENTIFIED BY "DemoExample-a1:"'
+    )
+    assert password_statement("ALTER", "specialist-a1", "DemoExample-a1:") == (
+        'ALTER USER "specialist-a1" IDENTIFIED BY "DemoExample-a1:"'
+    )
     with pytest.raises(ValueError, match="Недопустимый формат"):
-        create_operator_statement('DemoExample"a1:')
+        password_statement("CREATE", "administrator-a1", 'DemoExample"a1:')
 
 
 def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypatch):
@@ -276,13 +286,15 @@ def test_demo_readiness_uses_the_frontend_to_check_distinct_partners_and_airflow
         checked.append((current_session, endpoint))
         if endpoint == "airflow/runs?limit=1":
             return {"runs": []}, {}
+        if endpoint == "partners":
+            return {"uploadPartners": list(demo.PARTNER_USERS.values())}, {}
         return {"data": [], "db_elapsed_ms": 0}, {}
 
     monkeypatch.setattr(demo, "frontend_request", request)
-    accounts = {"frontend": [{"login": login, "password": "fixture"} for login in (*demo.PARTNER_USERS, demo.DEMO_OPERATOR)]}
+    accounts = {"frontend": [{"login": login, "password": "fixture"} for login in (*demo.PARTNER_USERS, *demo.DEMO_STAFF)]}
     assert demo.ready_frontend(None, 3000, accounts)
     assert checked == [("partner-111", "app/partner-files"), ("partner-333", "app/partner-files"),
-                       ("specialist-a1", "airflow/runs?limit=1")]
+                       ("specialist-a1", "airflow/runs?limit=1"), ("administrator-a1", "partners")]
     assert current_session is None
 
 

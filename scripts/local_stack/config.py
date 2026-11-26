@@ -13,11 +13,13 @@ API_FILE = "api-tokens.json"
 AIRFLOW_USERS = "airflow-passwords.json"
 AIRFLOW_KEYS = "airflow-keys.json"
 AIRFLOW_USER = "admin"
+DEMO_ADMINISTRATOR = "administrator-a1"
+DEMO_ADMINISTRATOR_PASSWORD = "TestPassAdmin-1"
 DEMO_OPERATOR = "specialist-a1"
-DEMO_OPERATOR_PASSWORD = "TestPassword-a1:"
+DEMO_OPERATOR_PASSWORD = "TestPassSpec-1"
 API_FIELDS = ("partner_upload_token", "partner_read_token")
 KEY_FIELDS = ("airflow_api_secret", "airflow_jwt_secret", "airflow_fernet_key")
-DEMO_AIRFLOW_ROLES = {DEMO_OPERATOR: "admin", "bff-reader": "viewer",
+DEMO_AIRFLOW_ROLES = {DEMO_ADMINISTRATOR: "admin", DEMO_OPERATOR: "admin", "bff-reader": "viewer",
                       "bff-trigger": "user"}
 CREDENTIAL_FILES = {
     ORACLE_FILE: SECRET_NAMES,

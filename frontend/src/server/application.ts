@@ -107,7 +107,7 @@ function permits(access: Access, mode: Config["mode"], user: User | null) {
     case "session": return user !== null;
     case "reports": return mode === "demo" || has("reports.read_all");
     case "read": return has("reports.read_all") || (!!user?.partnerId && has("partner.read"));
-    case "upload": return !!user?.partnerId && has("partner.upload");
+    case "upload": return has("partner.upload_all") || (!!user?.partnerId && has("partner.upload"));
   }
 }
 
@@ -168,8 +168,9 @@ function exampleFor(id: string, operation: Operation, parameters: ApiParameter[]
   const cookies = publicAccess ? "" : " -b session.cookies";
   if (id === "calls-summary") return 'curl' + cookies + origin + ' -F "file=@calls.csv" ' + url;
   if (id === "partner-upload") {
+    const target = user?.permissions.includes("partner.upload_all") ? ' -H "X-A1-Upload-Partner: supplier"' : "";
     return "curl" + cookies + origin + ' -H "Content-Type: application/octet-stream"'
-      + ' -H "X-Filename-UTF8: calls.csv" --data-binary @calls.csv ' + url;
+      + target + ' -H "X-Filename-UTF8: calls.csv" --data-binary @calls.csv ' + url;
   }
   const params: Record<string, string> = {};
   for (const parameter of parameters) {
@@ -397,9 +398,9 @@ function relayUpload(request: Request, headers: Headers): BodyInit {
 
 function partnerSelection(config: Config, user: User | null, access: Access, selected?: string) {
   if (access !== "read" && access !== "upload") return undefined;
-  const operator = access === "read" && user?.permissions.includes("reports.read_all");
-  const partner = operator ? selected : user?.partnerId;
-  if (!operator && selected && selected !== partner) {
+  const acrossPartners = user?.permissions.includes(access === "read" ? "reports.read_all" : "partner.upload_all");
+  const partner = acrossPartners ? selected : user?.partnerId;
+  if (!acrossPartners && selected && selected !== partner) {
     throw new HttpError(403, "Доступ к этому партнёру запрещён.");
   }
   if (!partner || !Object.hasOwn(config.partners, partner)) {
@@ -463,7 +464,9 @@ export async function applicationOperation(request: Request, id: string) {
     selected = input.partnerId;
   } else {
     headers.set("content-type", operation.access === "upload" ? "application/octet-stream" : "text/csv");
-    if (!stream) {
+    if (stream) {
+      selected = request.headers.get("x-a1-upload-partner") ?? undefined;
+    } else {
       const input = await readFileRequest(request, operation.access);
       body = input.file;
       selected = input.partnerId;

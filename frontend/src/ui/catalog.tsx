@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { defaultDateRange } from "./calendar";
-import { BrowserError, can, execute, type AppResult, type Params, type User } from "./client";
+import { BrowserError, can, execute, type AppResult, type Params, type PartnerChoices, type User } from "./client";
 import { ErrorNotice, Icon, Notice, Timing } from "./components";
 import { useEndpoint } from "./query";
 
@@ -38,12 +38,13 @@ const permissions: Record<string, string> = {
   public: "Вход не требуется",
   session: "Действующая сессия",
   "partner.upload": "Загрузка от партнёра",
+  "partner.upload_all": "Загрузка от имени выбранного партнёра",
   "partner.read": "Чтение отчётов партнёра",
   "reports.read_all": "Доступ оператора к отчётам",
   unavailable: "Задайте политику доступа к операции",
 };
 
-export function Catalog({ user, demo, onLogin }: { user: User | null; demo: boolean; onLogin: () => void }) {
+export function Catalog({ user, onLogin }: { user: User | null; onLogin: () => void }) {
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
@@ -73,7 +74,7 @@ export function Catalog({ user, demo, onLogin }: { user: User | null; demo: bool
         </li>)}
       </ul>
     </aside>
-    {active && <OperationView key={active.id} operation={active} user={user} demo={demo} onLogin={onLogin} />}
+    {active && <OperationView key={active.id} operation={active} user={user} onLogin={onLogin} />}
   </div>;
 }
 
@@ -99,15 +100,17 @@ function ParameterInput({ parameter }: { parameter: Parameter }) {
   </label>;
 }
 
-function OperationView({ operation, user, demo, onLogin }: {
-  operation: Operation; user: User | null; demo: boolean; onLogin: () => void;
+function OperationView({ operation, user, onLogin }: {
+  operation: Operation; user: User | null; onLogin: () => void;
 }) {
   const [result, setResult] = useState<AppResult<unknown>>();
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
-  const selectPartner = can(user, "reports.read_all") && operation.id.startsWith("partner-") &&
-    operation.method.toUpperCase() === "GET" && operation.allowed;
-  const partners = useEndpoint<{ partners: string[] }>("partners", { enabled: selectPartner });
+  const uploadForPartner = operation.id === "partner-upload" && can(user, "partner.upload_all");
+  const selectPartner = operation.allowed && (uploadForPartner || (can(user, "reports.read_all") &&
+    operation.id.startsWith("partner-") && operation.method.toUpperCase() === "GET"));
+  const partners = useEndpoint<PartnerChoices>("partners", { enabled: selectPartner });
+  const choices = uploadForPartner ? partners.value?.uploadPartners : partners.value?.partners;
   const fields = operation.parameters.filter((item) => item.in === "path" || item.in === "query");
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -144,11 +147,7 @@ function OperationView({ operation, user, demo, onLogin }: {
         <code>{operation.path}</code>
       </div>
       {operation.description && <p>{operation.description}</p>}
-      <p className="hint"><strong>Доступ</strong> {permissions[operation.permission] ?? operation.permission}</p>
-      {demo && operation.id.startsWith("partner-") && <p className="hint">
-        Поле <code>{operation.method.toUpperCase() === "POST" ? "partner_upload_token" : "partner_read_token"}</code> в{" "}
-        <code>.local/secrets/api-tokens.json</code> используется на сервере.
-      </p>}
+      <p className="hint"><strong>Доступ</strong> {permissions[uploadForPartner ? "partner.upload_all" : operation.permission] ?? operation.permission}</p>
       {operation.parameters.length > 0 && <details className="catalog-description">
         <summary>Параметры OpenAPI</summary>
         <dl>{operation.parameters.map((item) => <div key={item.in + ":" + item.name}>
@@ -176,13 +175,13 @@ function OperationView({ operation, user, demo, onLogin }: {
           {fields.map((parameter) => <ParameterInput key={parameter.in + ":" + parameter.name} parameter={parameter} />)}
           {selectPartner && <label>Партнёр<select name="__partner" required>
             <option value="">Выберите партнёра</option>
-            {partners.value?.partners.map((id) => <option key={id} value={id}>{id}</option>)}
+            {choices?.map((id) => <option key={id} value={id}>{id}</option>)}
           </select></label>}
           {operation.body === "file" && <label>Файл<input type="file" name="__file" required /></label>}
         </div>
         <ErrorNotice error={partners.error} />
         <button type="submit" className="button primary"
-          disabled={busy || (selectPartner && !partners.value?.partners.length)}>
+          disabled={busy || (selectPartner && !choices?.length)}>
           <Icon name="run" />{busy ? "Выполняем…" : "Выполнить запрос"}
         </button>
       </form> : <Notice>{user ? "У этой сессии нет доступа к операции." : "Войдите, чтобы выполнить защищённый запрос."}
