@@ -1,7 +1,7 @@
 import pytest
 
-from a1_service.etl import ChecksumMismatch, validate
-from a1_service.spool import Upload, uploads
+from a1_service.etl.runner import ChecksumMismatch, validate
+from a1_service.partner.spool import Upload, uploads
 
 
 def test_orphaned_upload_is_discovered_only_after_writer_releases_lock(monkeypatch, tmp_path):

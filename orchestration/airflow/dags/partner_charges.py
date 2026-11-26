@@ -9,7 +9,7 @@ import pendulum
 from airflow.exceptions import AirflowFailException
 from airflow.sdk import Param, dag, get_current_context, task
 
-PROJECT = Path(__file__).resolve().parents[2]
+PROJECT = Path(__file__).resolve().parents[3]
 
 
 @dag(

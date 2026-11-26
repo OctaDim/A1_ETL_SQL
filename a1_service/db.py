@@ -9,32 +9,32 @@ from time import perf_counter_ns
 
 import oracledb
 
+from oracle.transport import connection_security
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_STATE = ROOT / ".oracle-local" / "one-to-one"
 
 
 def connection_pool(role="client", *, maximum=4):
     profile_path = Path(os.environ.get("A1_ORACLE_PROFILE", LOCAL_STATE / "connection.json"))
-    secrets_path = Path(os.environ.get("A1_ORACLE_CREDENTIALS", profile_path.with_name("credentials.json")))
     try:
         profile = json.loads(profile_path.read_text(encoding="utf-8"))
+        fallback = profile.get("credentials_file", profile_path.with_name("credentials.json"))
+        secrets_path = Path(os.environ.get("A1_ORACLE_CREDENTIALS", fallback))
         if secrets_path.stat().st_mode & 0o077:
             raise ValueError
         secrets = json.loads(secrets_path.read_text(encoding="utf-8"))
-        wallet = Path(os.environ.get("A1_ORACLE_WALLET_DIR", profile["wallet_dir"]))
-        if not (wallet / "ewallet.pem").is_file():
-            raise FileNotFoundError
+        security = connection_security(profile, secrets, wallet=os.environ.get("A1_ORACLE_WALLET_DIR"))
         params = oracledb.PoolParams(
             host=profile["host"], port=profile["port"], service_name=profile["service_name"],
             protocol="tcps", ssl_server_dn_match=True, ssl_server_cert_dn=profile["server_cert_dn"],
-            wallet_location=str(wallet), wallet_password=secrets["wallet"],
             tcp_connect_timeout=5, retry_count=0, min=1, max=maximum, increment=1,
-            getmode=oracledb.POOL_GETMODE_TIMEDWAIT, wait_timeout=5000, ping_timeout=2000,
+            getmode=oracledb.POOL_GETMODE_TIMEDWAIT, wait_timeout=5000, ping_timeout=2000, **security,
         )
         username = {"client": "ETL_API", "worker": "ETL_WORKER"}[role]
         password = secrets[role]
     except (OSError, KeyError, TypeError, ValueError):
-        raise RuntimeError("Configure the Oracle connection, private credentials and TCPS wallet") from None
+        raise RuntimeError("Configure the Oracle connection, private credentials and TCPS trust") from None
 
     return oracledb.create_pool(user=username, password=password, params=params)
 

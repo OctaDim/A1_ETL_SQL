@@ -16,6 +16,10 @@ FILE_ID = re.compile(r"[a-f0-9]{32}")
 DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 
 
+class ChecksumMismatch(ValueError):
+    pass
+
+
 def upload_limit():
     limit = int(os.environ.get("A1_MAX_UPLOAD_BYTES", DEFAULT_MAX_BYTES))
     if limit < 1:

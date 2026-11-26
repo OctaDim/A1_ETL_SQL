@@ -17,13 +17,13 @@ from uuid import uuid4
 
 import httpx
 
-from a1_service import etl
+from a1_service.etl import runner as etl
 from a1_service.calls import MINSK
 from a1_service.db import connection_pool
-from a1_service.spool import Upload, uploads
+from a1_service.partner.spool import Upload, uploads
 
 HEADER = b"call_id,subscriber_id,start_time,duration_sec,cost,status\n"
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def call(call_id, subscriber, duration="120", cost="5.50", status="completed", start="2026-11-01T00:00:00"):
@@ -219,7 +219,7 @@ def assert_partner(client, port, env, work, tag, tokens):
         original_bytes = HEADER + call("reverse-order", known_subscriber)
 
         def receipt(day, content):
-            with patch("a1_service.spool.utc_now", return_value=datetime(2026, 11, day, 1)):
+            with patch("a1_service.partner.spool.utc_now", return_value=datetime(2026, 11, day, 1)):
                 with Upload(partner, "out-of-order.csv") as file:
                     file.write(content)
                     return file.finish(complete=True)["file_id"]

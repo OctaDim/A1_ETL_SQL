@@ -14,15 +14,27 @@ PARTNER = re.compile(r"[a-zA-Z0-9_-]{1,64}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
+def local_tokens(path):
+    if path.is_symlink() or path.stat().st_mode & 0o077:
+        raise ValueError
+    values = json.loads(path.read_text(encoding="utf-8"))
+    return [
+        {"partner_id": "local-demo", "token_sha256": hashlib.sha256(values[key].encode()).hexdigest(),
+         "permissions": [permission]}
+        for key, permission in (("partner_upload_token", "upload"), ("partner_read_token", "read"))
+    ]
+
+
 def load_credentials():
-    location = os.environ.get("A1_API_AUTH_FILE")
+    prepared = os.environ.get("A1_API_TOKENS_FILE")
+    location = prepared or os.environ.get("A1_API_AUTH_FILE")
     if not location:
         return {}
     path = Path(location)
     try:
         if path.stat().st_mode & 0o077:
             raise ValueError
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = local_tokens(path) if prepared else json.loads(path.read_text(encoding="utf-8"))
         credentials = {}
         for entry in data:
             partner = entry["partner_id"]
@@ -33,7 +45,7 @@ def load_credentials():
                 raise ValueError
             credentials[digest] = (partner, permissions)
         return credentials
-    except (OSError, TypeError, KeyError, ValueError):
+    except (OSError, AttributeError, TypeError, KeyError, ValueError):
         raise RuntimeError("Invalid private API token configuration") from None
 
 

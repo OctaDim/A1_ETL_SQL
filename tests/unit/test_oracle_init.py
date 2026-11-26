@@ -157,13 +157,26 @@ def test_initial_admin_password_can_be_pending_while_service_is_registered(tmp_p
         return connection
 
     monkeypatch.setattr(init, "docker", docker)
-    monkeypatch.setattr(init, "connection_params", lambda *args: SimpleNamespace(set=lambda **kwargs: None))
+    monkeypatch.setattr(init, "connection_params", lambda *args, **kwargs: SimpleNamespace(set=lambda **values: None))
     monkeypatch.setattr(init.oracledb, "connect", connect)
     monkeypatch.setattr(init.time, "sleep", lambda seconds: None)
     credentials = {"admin": "admin", "wallet": "wallet"}
     if prepared:
         with pytest.raises(RuntimeError, match="ORA-01017"):
-            init.wait_for_admin("container", tmp_path, "127.0.0.1", 1522, credentials, 60)
+            init.wait_for_admin("container", tmp_path, "127.0.0.1", 1522, credentials, 60, tmp_path / "wallet", managed=False)
     else:
-        connection, _ = init.wait_for_admin("container", tmp_path, "127.0.0.1", 1522, credentials, 60)
+        connection, _ = init.wait_for_admin("container", tmp_path, "127.0.0.1", 1522, credentials, 60, tmp_path / "wallet", managed=False)
         assert connection is admin
+
+
+
+def test_managed_oracle_exports_only_public_transport_files(tmp_path, monkeypatch):
+    exported = []
+
+    def docker(*args):
+        exported.append(args[1].rsplit("/", 1)[-1])
+        return CompletedProcess(args, 0, "")
+
+    monkeypatch.setattr(init, "docker", docker)
+    assert init.copy_transport_files("container", tmp_path, managed=True)
+    assert exported == ["tnsnames.ora", "adb_container.cert"]

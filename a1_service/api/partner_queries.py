@@ -6,10 +6,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 
-from a1_service.auth import partner_for
+from a1_service.api.auth import partner_for
 from a1_service.calls import MINSK
 from a1_service.db import select
-from a1_service.responses import envelope
+from a1_service.api.responses import envelope
 
 router = APIRouter(prefix="/api/v1/partner", tags=["Partner ETL"])
 FileID = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]

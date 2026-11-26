@@ -1,4 +1,4 @@
-"""Run against a prepared local Oracle with python -m tests.test_oracle_integration."""
+"""Run against a prepared local Oracle with python -m tests.integration.test_oracle_integration."""
 
 import argparse
 import json
@@ -10,7 +10,6 @@ import oracledb
 from oracle.init import (
     CORE_TABLES,
     ORACLE_DIR,
-    connection_params,
     error_code,
     expected_rows,
     query,
@@ -18,14 +17,19 @@ from oracle.init import (
     verify_rows,
 )
 from oracle.launcher import DEFAULT_STATE_DIR
+from oracle.transport import connection_security
 
 
 def check(state):
     oracledb.defaults.fetch_decimals = True
     profile = json.loads((state / "connection.json").read_text())
-    credentials = json.loads((state / "credentials.json").read_text())
+    credentials = json.loads(Path(profile.get("credentials_file", state / "credentials.json")).read_text())
     fixture = json.loads((ORACLE_DIR / "fixtures.json").read_text(), parse_float=Decimal)
-    params = connection_params(state / "wallet", credentials["wallet"], profile["host"], profile["port"])
+    params = oracledb.ConnectParams(
+        host=profile["host"], port=profile["port"], service_name=profile["service_name"],
+        protocol="tcps", ssl_server_dn_match=True, ssl_server_cert_dn=profile["server_cert_dn"],
+        **connection_security(profile, credentials),
+    )
     expected_counts = {"PHONE_CATALOG": 50, "USAGE_FILE_HISTORY": 1000, "USAGE_DATA_HISTORY": 1000}
 
     with oracledb.connect(user=profile["user"], password=credentials["client"], params=params) as client:

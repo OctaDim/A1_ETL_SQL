@@ -14,19 +14,16 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.serialization import pkcs12
 
-from oracle.launcher import GENERATED_PASSWORD, checked, docker, write_private
+from oracle.launcher import checked, docker, valid_password, write_private
+from oracle.sql_files import sql
+from oracle.transport import server_tls
 
 
 ORACLE_DIR = Path(__file__).resolve().parent
-SQL_DIR = ORACLE_DIR / "sql"
 CORE_TABLES = ("PHONE_CATALOG", "USAGE_FILE_HISTORY", "USAGE_DATA_HISTORY")
 SEED_TABLE = "A1_ORACLE_SEED"
 TNS_ALIAS = "myatp_low"
 RETRY_CODES = {"DPY-4011", "DPY-6000", "DPY-6001", "DPY-6005", "ORA-12514", "ORA-12541"}
-
-
-def sql(category, name):
-    return (SQL_DIR / category / f"{name.lower()}.sql").read_text().strip()
 
 
 def query(cursor, category, name, **params):
@@ -105,7 +102,7 @@ def ensure_users(admin, credentials):
         for username, role in (("ETL_TEST", "owner"), ("ETL_API", "client"), ("ETL_WORKER", "worker")):
             if not query(cursor, "provision", "user_exists", username=username):
                 password = credentials[role]
-                if not GENERATED_PASSWORD.fullmatch(password):
+                if not valid_password(password, role):
                     raise RuntimeError("Недопустимый формат локального пароля Oracle")
                 statement = sql("provision", f"create_{role}")
                 cursor.execute(statement.replace("__GENERATED_PASSWORD__", password))
@@ -147,11 +144,12 @@ def prepare_wallet(folder, password):
     return pem
 
 
-def connection_params(folder, password, host, port):
-    params = oracledb.ConnectParams(
-        config_dir=str(folder), wallet_location=str(folder), wallet_password=password,
-        tcp_connect_timeout=4, retry_count=0,
-    )
+def connection_params(folder, password, host, port, *, certificate_only=False):
+    if certificate_only:
+        trust = {"ssl_context": server_tls(folder / "adb_container.cert")}
+    else:
+        trust = {"wallet_location": str(folder), "wallet_password": password}
+    params = oracledb.ConnectParams(config_dir=str(folder), **trust)
     params.parse_connect_string(TNS_ALIAS)
     if params.protocol != "tcps" or not params.service_name:
         raise ValueError("Сгенерированный профиль Oracle ATP не содержит TCPS-сервис")
@@ -164,13 +162,34 @@ def connection_params(folder, password, host, port):
     return params
 
 
+def copy_transport_files(container, folder, managed):
+    source = f"{container}:/u01/app/oracle/wallets/tls_wallet"
+    if not managed:
+        return docker("cp", f"{source}/.", str(folder)).returncode == 0
+    for name in ("tnsnames.ora", "adb_container.cert"):
+        if docker("cp", f"{source}/{name}", str(folder / name)).returncode:
+            return False
+    return True
+
+
 def error_code(error):
     return getattr(error.args[0], "full_code", type(error).__name__)
 
 
-def wait_for_admin(container, state, host, port, credentials, timeout):
+def wait_for_admin(container, state, host, port, credentials, timeout, transport, *, managed):
+    required = "adb_container.cert" if managed else "ewallet.pem"
+    if (transport / required).is_file() and (transport / "tnsnames.ora").is_file():
+        try:
+            params = connection_params(transport, credentials["wallet"], host, port, certificate_only=managed)
+            admin = oracledb.connect(user="ADMIN", password=credentials["admin"], params=params)
+        except (OSError, ValueError, oracledb.Error):
+            pass
+        else:
+            return admin, params
+
+    transport.mkdir(mode=0o700, parents=True, exist_ok=True)
     deadline = time.monotonic() + timeout
-    last_status = "wallet Oracle ещё не создан"
+    last_status = "сертификат и сетевой профиль Oracle ещё не готовы"
     attempt = 0
     initial_auth_retries = 0 if (state / "connection.json").is_file() else 3
     while time.monotonic() < deadline:
@@ -185,13 +204,13 @@ def wait_for_admin(container, state, host, port, credentials, timeout):
 
         with TemporaryDirectory(dir=state) as temporary:
             folder = Path(temporary)
-            result = docker("cp", f"{container}:/u01/app/oracle/wallets/tls_wallet/.", str(folder))
-            if result.returncode == 0 and (folder / "tnsnames.ora").is_file():
+            if copy_transport_files(container, folder, managed) and (folder / "tnsnames.ora").is_file():
                 try:
-                    pem = prepare_wallet(folder, credentials["wallet"])
-                    params = connection_params(folder, credentials["wallet"], host, port)
+                    if not managed:
+                        prepare_wallet(folder, credentials["wallet"])
+                    params = connection_params(folder, credentials["wallet"], host, port, certificate_only=managed)
                 except (OSError, ValueError, oracledb.Error):
-                    last_status = "сгенерированный wallet или TNS-профиль пока недоступен"
+                    last_status = "сертификат, wallet или TNS-профиль пока недоступен"
                 else:
                     try:
                         admin = oracledb.connect(user="ADMIN", password=credentials["admin"], params=params)
@@ -203,14 +222,17 @@ def wait_for_admin(container, state, host, port, credentials, timeout):
                         elif last_status not in RETRY_CODES:
                             raise RuntimeError(f"Подключение ADMIN по TCPS: {last_status}") from None
                     else:
-                        wallet = state / "wallet"
-                        wallet.mkdir(mode=0o700, exist_ok=True)
                         try:
-                            for name in ("tnsnames.ora", pem.name, "adb_container.cert"):
+                            names = ("tnsnames.ora", "adb_container.cert") if managed else (
+                                "tnsnames.ora", "adb_container.cert", "ewallet.pem"
+                            )
+                            for name in names:
                                 source = folder / name
                                 if source.is_file():
-                                    write_private(wallet / name, source.read_text())
-                            params.set(config_dir=str(wallet), wallet_location=str(wallet))
+                                    write_private(transport / name, source.read_text())
+                            params.set(config_dir=str(transport))
+                            if not managed:
+                                params.set(wallet_location=str(transport))
                         except Exception:
                             admin.close()
                             raise
@@ -243,11 +265,15 @@ def verify_server(admin, expected_service):
         return version[1]
 
 
-def initialize(container, state, host, port, credentials, timeout):
+def initialize(container, state, host, port, credentials, timeout, *, credentials_file=None):
+    managed = credentials_file is not None
+    transport = state / ("trust" if managed else "wallet")
     stage = "готовность сервера"
     oracledb.defaults.fetch_decimals = True
     try:
-        admin, params = wait_for_admin(container, state, host, port, credentials, timeout)
+        admin, params = wait_for_admin(
+            container, state, host, port, credentials, timeout, transport, managed=managed,
+        )
         with admin:
             stage = "проверка версии и сервиса Oracle"
             version = verify_server(admin, params.service_name)
@@ -272,6 +298,11 @@ def initialize(container, state, host, port, credentials, timeout):
             with client.cursor() as cursor:
                 for table in CORE_TABLES:
                     counts[table] = verify_rows(cursor, table, fixture["tables"][table], client=True)
+
+        stage = "проверка доступа ETL_WORKER"
+        with oracledb.connect(user="ETL_WORKER", password=credentials["worker"], params=params) as worker:
+            with worker.cursor() as cursor:
+                cursor.execute("SELECT 1 FROM ETL_TEST.PARTNER_ETL_FILES WHERE 1 = 0")
     except oracledb.Error as error:
         raise RuntimeError(f"{stage}: {error_code(error)}") from None
     except RuntimeError as error:
@@ -279,9 +310,14 @@ def initialize(container, state, host, port, credentials, timeout):
 
     profile = {
         "host": host, "port": port, "service_name": params.service_name, "user": "ETL_API",
-        "server_cert_dn": params.ssl_server_cert_dn, "wallet_dir": str(state / "wallet"),
+        "server_cert_dn": params.ssl_server_cert_dn,
         "version": version,
     }
+    if managed:
+        profile["credentials_file"] = str(credentials_file)
+        profile["server_cert_file"] = str(transport / "adb_container.cert")
+    else:
+        profile["wallet_dir"] = str(transport)
     write_private(state / "connection.json", json.dumps(profile, indent=2) + "\n")
     print(f"Oracle {version} готов: tcps://{host}:{port}/{params.service_name}")
     print("Тестовые строки: " + ", ".join(f"{table}={count}" for table, count in counts.items()))

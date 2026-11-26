@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import hashlib
-import json
 import logging
 from dataclasses import astuple
 from datetime import UTC, date, timedelta
@@ -15,11 +14,11 @@ import oracledb
 
 from a1_service.calls import MINSK, validate_calls
 from a1_service.db import acquire, connection_pool, elapsed_ms, execute, query
-from a1_service.registry import register
-from a1_service.spool import upload_limit, uploads, utc_now
-from oracle.init import sql
+from a1_service.diagnostics import error_type, event
+from a1_service.partner.registry import register
+from a1_service.partner.spool import ChecksumMismatch, upload_limit, uploads, utc_now
+from oracle.sql_files import sql
 
-logger = logging.getLogger("a1.etl")
 DUPLICATE = """
     SELECT source.file_id
     FROM etl_test.partner_etl_files source
@@ -65,14 +64,6 @@ FINISH_FILE = """
     SET state = :state, latest_attempt = :attempt, updated = SYS_EXTRACT_UTC(SYSTIMESTAMP)
     WHERE file_id = :file_id
 """
-
-
-def event(level, name, **fields):
-    logger.log(level, "%s", json.dumps({"event": name, **fields}, separators=(",", ":")))
-
-
-class ChecksumMismatch(ValueError):
-    pass
 
 
 def validate(path, metadata):
@@ -173,14 +164,6 @@ def calendar_day(instant):
     return instant.replace(tzinfo=UTC).astimezone(MINSK).date()
 
 
-def error_type(error):
-    if isinstance(error, ChecksumMismatch):
-        return "spool_checksum_mismatch"
-    if isinstance(error, oracledb.Error):
-        return getattr(error.args[0], "full_code", "oracle_error")
-    return "file_io" if isinstance(error, OSError) else "etl_error"
-
-
 def validation_batches(candidates, jobs):
     budget = upload_limit()
     batch = []
@@ -265,7 +248,3 @@ def main():
         event(logging.ERROR, "run_failed", error_code=error_type(error))
         return 1
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

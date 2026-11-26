@@ -13,15 +13,15 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
-from a1_service.auth import load_credentials, partner_for
+from a1_service.api.auth import load_credentials, partner_for
 from a1_service.calls import MINSK, validate_calls
 from a1_service.db import acquire, connection_pool, elapsed_ms, execute, select
-from a1_service.etl import error_type, event
-from a1_service.partner_queries import router as partner_router
-from a1_service.registry import register
-from a1_service.responses import envelope
-from a1_service.spool import Upload, upload_limit
-from oracle.init import sql
+from a1_service.diagnostics import error_type, event
+from a1_service.api.partner_queries import router as partner_router
+from a1_service.partner.registry import register
+from a1_service.api.responses import envelope
+from a1_service.partner.spool import Upload, upload_limit
+from oracle.sql_files import sql
 
 TRAINING_MAX_BYTES = 1024 * 1024
 
