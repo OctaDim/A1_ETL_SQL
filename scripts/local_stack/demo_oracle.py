@@ -17,6 +17,7 @@ PROJECT_TABLES = (
     "PARTNER_ETL_REJECTIONS", "PARTNER_CALLS", "PARTNER_CALL_HISTORY",
 )
 QUOTED_OPERATOR = f'"{DEMO_OPERATOR}"'
+LEGACY_OPERATOR = "operator-a1"
 
 
 def create_operator_statement(password):
@@ -28,7 +29,23 @@ def create_operator_statement(password):
 
 def ensure_operator(params, credentials):
     admin = oracledb.connect(user="ADMIN", password=credentials["admin"], params=params)
-    with admin, admin.cursor() as cursor:
+    with admin:
+        grant_operator_access(admin, params, credentials)
+
+        with oracledb.connect(user=QUOTED_OPERATOR, password=DEMO_OPERATOR_PASSWORD, params=params) as operator:
+            with operator.cursor() as cursor:
+                for table in PROJECT_TABLES:
+                    cursor.execute(f"SELECT 1 FROM ETL_TEST.{table} WHERE 1 = 0")
+
+        with admin.cursor() as cursor:
+            cursor.execute("SELECT account_status FROM dba_users WHERE username = :username", username=LEGACY_OPERATOR)
+            legacy = cursor.fetchone()
+            if legacy and not legacy[0].endswith("LOCKED"):
+                cursor.execute(f'ALTER USER "{LEGACY_OPERATOR}" ACCOUNT LOCK')
+
+
+def grant_operator_access(admin, params, credentials):
+    with admin.cursor() as cursor:
         if not query(cursor, "provision", "user_exists", username=DEMO_OPERATOR):
             cursor.execute(create_operator_statement(DEMO_OPERATOR_PASSWORD))
         cursor.execute("SELECT privilege, admin_option FROM dba_sys_privs WHERE grantee = :username",
@@ -51,11 +68,6 @@ def ensure_operator(params, credentials):
         with owner, owner.cursor() as cursor:
             for _, table, _, _ in sorted(expected - reads):
                 cursor.execute(f"GRANT READ ON {table} TO {QUOTED_OPERATOR}")
-
-    with oracledb.connect(user=QUOTED_OPERATOR, password=DEMO_OPERATOR_PASSWORD, params=params) as operator:
-        with operator.cursor() as cursor:
-            for table in PROJECT_TABLES:
-                cursor.execute(f"SELECT 1 FROM ETL_TEST.{table} WHERE 1 = 0")
 
 
 def main():

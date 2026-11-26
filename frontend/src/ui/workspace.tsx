@@ -167,9 +167,12 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
   if (credentials.loading) return <Notice>Загружаем данные для входа…</Notice>;
   if (credentials.error) return <ErrorNotice error={credentials.error} />;
   return <section className="surface">
-    <div className="surface-head"><h2>Вход во frontend</h2></div>
+    <div className="surface-head"><h2>Вход в админ-панель</h2></div>
     <p className="hint">Оператор использует эту же учётную запись в Airflow и для чтения данных Oracle.</p>
-    <Table label="Вход во frontend" rows={credentials.value.frontend} rowKey={(row) => row.login}
+    <p className="hint">Для автоматического заполнения полей учетных записей нажмите кнопку Войти.
+      Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей,
+      демонстрационные учетные записи должны быть полностью удалены из системы.</p>
+    <Table label="Вход в админ-панель" rows={credentials.value.frontend} rowKey={(row) => row.login}
       empty="Данные для входа недоступны." columns={[
         { label: "Роль", cell: (row) => row.description },
         { label: "Логин", cell: (row) => <code>{row.login}</code> },

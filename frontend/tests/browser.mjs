@@ -20,7 +20,10 @@ try {
   const page = await browser.newPage({ baseURL: origin, timezoneId: "Europe/Minsk" });
   await page.goto("/");
   await page.getByRole("tab", { name: "Тестовые учётные данные" }).click();
-  await page.getByRole("heading", { name: "Вход во frontend" }).waitFor();
+  await page.getByRole("heading", { name: "Вход в админ-панель" }).waitFor();
+  await page.getByText("Для автоматического заполнения полей учетных записей нажмите кнопку Войти. " +
+    "Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, " +
+    "демонстрационные учетные записи должны быть полностью удалены из системы.", { exact: true }).waitFor();
 
   const demo = await page.request.get(bff + "demo");
   assert.equal(demo.status(), 200);
@@ -29,8 +32,8 @@ try {
   const allAccounts = [...demoCredentials.frontend, ...demoCredentials.airflow];
   privateValues.push(...allAccounts.map((account) => account.password));
   const credentials = Object.fromEntries(demoCredentials.frontend.map((entry) => [entry.login, entry.password]));
-  assert.deepEqual(Object.keys(credentials).sort(), ["operator-a1", "partner-111", "partner-333"]);
-  assert.equal(await page.getByRole("table", { name: "Вход во frontend" }).getByRole("button", { name: "Войти" }).count(), 3);
+  assert.deepEqual(Object.keys(credentials).sort(), ["partner-111", "partner-333", "specialist-a1"]);
+  assert.equal(await page.getByRole("table", { name: "Вход в админ-панель" }).getByRole("button", { name: "Войти" }).count(), 3);
   const headers = { Origin: origin };
 
   async function login(name, fromDemo = false) {
@@ -40,14 +43,18 @@ try {
       await top.getByRole("button", { name: "Войти", exact: true }).waitFor();
     }
     if (fromDemo) {
-      await page.getByRole("table", { name: "Вход во frontend" })
+      await page.getByRole("tab", { name: "Тестовые учётные данные" }).click();
+      await page.getByRole("table", { name: "Вход в админ-панель" })
         .locator("tr", { has: page.getByText(name, { exact: true }) })
         .getByRole("button", { name: "Войти", exact: true }).click();
     } else {
       await top.getByRole("button", { name: "Войти", exact: true }).click();
     }
     const form = page.getByRole("dialog", { name: "Вход в A1 ETL SQL" });
-    if (!fromDemo) {
+    if (fromDemo) {
+      assert.equal(await form.getByLabel("Логин").inputValue(), name);
+      assert.equal(await form.getByLabel("Пароль").inputValue(), credentials[name]);
+    } else {
       await form.getByLabel("Логин").fill(name);
       await form.getByLabel("Пароль").fill(credentials[name]);
     }
@@ -142,7 +149,7 @@ try {
   assert.equal(forbidden.status(), 403);
   assert.equal((await page.request.get(bff + "airflow/schedule")).status(), 403);
   assert.equal((await page.request.patch(bff + "airflow/schedule", { headers, data: { time: "12:00" } })).status(), 403);
-  await login("operator-a1");
+  await login("specialist-a1", true);
   const partners = await page.request.get(bff + "partners");
   assert.deepEqual(new Set((await partners.json()).partners), new Set(["local-demo", "local-demo-b"]));
   const owned = await detail("local-demo");
@@ -254,7 +261,7 @@ try {
   assert.equal((await page.request.get(runPath + "/tasks")).status(), 200);
 
   stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";
-  await login("operator-a1");
+  await login("specialist-a1");
   const scrollBefore = await page.evaluate(() => window.scrollY);
   await airflowsButton.click();
   const selectedRun = page.getByRole("table", { name: "История запусков Airflow" }).locator('tbody tr[data-selected="true"]');

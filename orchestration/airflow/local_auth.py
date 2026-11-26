@@ -9,6 +9,12 @@ from .schedule import PROCESSING_TIME_KEY
 
 
 class LocalAuthManager(SimpleAuthManager):
+    def deserialize_user(self, token):
+        user = super().deserialize_user(token)
+        if not any(entry["username"] == user.get_id() for entry in self.get_users()):
+            raise ValueError("The user is no longer configured for this Airflow stand")
+        return user
+
     def is_authorized_variable(self, *, method, user, details=None):
         if (user.get_id() == "bff-trigger" and details and details.key == PROCESSING_TIME_KEY
                 and method in {"GET", "POST", "PUT"}):

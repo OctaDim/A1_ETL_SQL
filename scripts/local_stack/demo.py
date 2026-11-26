@@ -25,8 +25,8 @@ API_AUTH_FILE = "api-auth.json"
 FRONTEND_CONFIG = "frontend-services.json"
 FRONTEND_ACCOUNTS = "frontend-test-users.json"
 FRONTEND = ROOT / "frontend"
-DEMO_MARKER = {"profile": "demo", "version": 3}
-LEGACY_DEMO_MARKERS = ({"profile": "demo", "version": 1}, {"profile": "demo", "version": 2})
+DEMO_MARKER = {"profile": "demo", "version": 4}
+LEGACY_DEMO_MARKERS = tuple({"profile": "demo", "version": version} for version in (1, 2, 3))
 PARTNER_USERS = {"partner-111": "local-demo", "partner-333": "local-demo-b"}
 BFF_AIRFLOW_USERS = {"read": "bff-reader", "trigger": "bff-trigger"}
 # Published fixtures for the loopback demo only. Service credentials are generated separately.

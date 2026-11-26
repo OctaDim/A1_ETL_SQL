@@ -74,7 +74,7 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
 
     passwords = {entry["login"]: entry["password"] for entry in accounts["frontend"]}
     assert passwords == {
-        "partner-111": "TestPassword-111", "partner-333": "TestPassword-222", "operator-a1": "TestPassword-a1:",
+        "partner-111": "TestPassword-111", "partner-333": "TestPassword-222", "specialist-a1": "TestPassword-a1:",
     }
     for user in frontend["users"]:
         algorithm, salt, expected = user["passwordHash"].split(":")
@@ -84,15 +84,15 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
         assert digest.hex() == expected
 
     visible_airflow_users = {account["login"] for account in accounts["airflow"]}
-    assert visible_airflow_users == {"operator-a1"}
+    assert visible_airflow_users == {"specialist-a1"}
     airflow = read_json(directory / AIRFLOW_USERS)
-    assert set(airflow) == {"operator-a1", "bff-reader", "bff-trigger"}
-    assert airflow["operator-a1"] == passwords["operator-a1"]
+    assert set(airflow) == {"specialist-a1", "bff-reader", "bff-trigger"}
+    assert airflow["specialist-a1"] == passwords["specialist-a1"]
     role_by_login = {u["login"]: set(u["permissions"]) for u in frontend["users"]}
-    assert role_by_login["operator-a1"] == {"airflow.read", "reports.read_all", "airflow.trigger"}
+    assert role_by_login["specialist-a1"] == {"airflow.read", "reports.read_all", "airflow.trigger"}
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
     from scripts.local_stack import demo
     from scripts.local_stack.config import AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, ORACLE_FILE, read_json
@@ -100,8 +100,9 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
     directory, _, _ = demo_paths
     original = demo.prepare_demo_credentials(*demo_paths)
     frontend = original[demo.FRONTEND_CONFIG]
-    airflow = {key: value for key, value in original[AIRFLOW_USERS].items() if key != "operator-a1"}
-    save_json(directory / demo.FRONTEND_CONFIG, {**frontend, "users": [{"login": "operator-read"}]})
+    airflow = {key: value for key, value in original[AIRFLOW_USERS].items() if key != "specialist-a1"}
+    legacy_login = "operator-read" if version == 1 else "operator-a1"
+    save_json(directory / demo.FRONTEND_CONFIG, {**frontend, "users": [{"login": legacy_login}]})
     save_json(directory / demo.FRONTEND_ACCOUNTS, {"frontend": [], "airflow": []})
     legacy_users = {"demo-viewer": "synthetic-legacy", "admin": "synthetic-legacy"} if version == 1 else {
         "operator-a1": "synthetic-legacy",
@@ -111,7 +112,10 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
 
     updated = demo.prepare_demo_credentials(*demo_paths)
     assert read_json(directory / demo.DEMO_PROFILE) == demo.DEMO_MARKER
-    assert {user["login"] for user in updated[demo.FRONTEND_CONFIG]["users"]} == {"partner-111", "partner-333", "operator-a1"}
+    assert {user["login"] for user in updated[demo.FRONTEND_CONFIG]["users"]} == {
+        "partner-111", "partner-333", "specialist-a1",
+    }
+    assert set(updated[AIRFLOW_USERS]) == {"specialist-a1", "bff-reader", "bff-trigger"}
     assert updated[demo.FRONTEND_CONFIG]["partners"] == frontend["partners"]
     assert updated[demo.FRONTEND_CONFIG]["airflow"] == frontend["airflow"]
     for filename in (ORACLE_FILE, API_FILE, demo.API_AUTH_FILE, AIRFLOW_KEYS):
@@ -121,7 +125,7 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
 def test_demo_oracle_quotes_the_name_and_checks_the_ddl_password():
     from scripts.local_stack.demo_oracle import create_operator_statement
 
-    assert create_operator_statement("DemoExample-a1:") == 'CREATE USER "operator-a1" IDENTIFIED BY "DemoExample-a1:"'
+    assert create_operator_statement("DemoExample-a1:") == 'CREATE USER "specialist-a1" IDENTIFIED BY "DemoExample-a1:"'
     with pytest.raises(ValueError, match="Недопустимый формат"):
         create_operator_statement('DemoExample"a1:')
 
@@ -278,7 +282,7 @@ def test_demo_readiness_uses_the_frontend_to_check_distinct_partners_and_airflow
     accounts = {"frontend": [{"login": login, "password": "fixture"} for login in (*demo.PARTNER_USERS, demo.DEMO_OPERATOR)]}
     assert demo.ready_frontend(None, 3000, accounts)
     assert checked == [("partner-111", "app/partner-files"), ("partner-333", "app/partner-files"),
-                       ("operator-a1", "airflow/runs?limit=1")]
+                       ("specialist-a1", "airflow/runs?limit=1")]
     assert current_session is None
 
 
