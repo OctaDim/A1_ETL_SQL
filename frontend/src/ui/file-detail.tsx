@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { formatTime } from "./calendar";
 import { BrowserError } from "./client";
-import { DetailHeading, ErrorNotice, Notice, Pager, Status, Table, Timing, type Column } from "./components";
+import { AttentionValue, DetailHeading, ErrorNotice, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { useOperation } from "./query";
 
 export const PAGE_SIZE = 20;
@@ -41,8 +41,10 @@ const reasonLabels: Record<string, string> = {
   invalid_start_time: "Некорректное время вызова",
   missing_duration_sec: "Нет длительности",
   invalid_duration_sec: "Некорректная длительность",
+  negative_duration_sec: "Отрицательная длительность",
   missing_cost: "Нет суммы начисления",
   invalid_cost: "Некорректная сумма начисления",
+  negative_cost: "Отрицательная сумма начисления",
   invalid_status: "Некорректный статус",
   duplicate_call_id: "Повторяющийся ID вызова",
 };
@@ -88,23 +90,23 @@ function FileReport({ id, attemptId, partnerId, revision }: {
       <dl className="metrics">
         <div><dt>Прочитано строк</dt><dd>{result.rows_read}</dd></div>
         <div><dt>Принято</dt><dd>{result.accepted}</dd></div>
-        <div><dt>Отклонено</dt><dd>{result.rejected}</dd></div>
+        <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>Отклонено</dt><dd>{result.rejected}</dd></div>
         <div><dt>Изменено начислений</dt><dd>{result.changed}</dd></div>
       </dl>
       {result.file_error && <Notice tone="error"><strong>Ошибка файла</strong> {describeReason(result.file_error)}</Notice>}
       {result.duplicate_of && <Notice>Повтор файла <code>{result.duplicate_of}</code></Notice>}
       {Object.keys(result.reasons).length > 0 && <ul className="reason-list" aria-label="Причины отклонений">
         {Object.entries(result.reasons).map(([reason, count]) => <li key={reason}>
-          <span>{describeReason(reason)}</span><strong>{count}</strong>
+          <AttentionValue tone="error">{describeReason(reason)}</AttentionValue><RejectedCount value={count} />
         </li>)}
       </ul>}
       <h3>Отклонённые строки</h3>
       <Table label="Отклонённые строки" rows={result.rejections} empty="Отклонённых строк нет."
         rowKey={(row) => String(row.line_number) + ":" + row.reason}
         columns={[
-          { label: "Строка", cell: (row) => row.line_number },
+          { label: "Строка", cell: (row) => <AttentionValue tone="error">{row.line_number}</AttentionValue> },
           { label: "Вызов", cell: (row) => <code>{row.call_id ?? "—"}</code> },
-          { label: "Причина", cell: (row) => describeReason(row.reason) },
+          { label: "Причина", cell: (row) => <AttentionValue tone="error">{describeReason(row.reason)}</AttentionValue> },
         ]} />
       <Pager offset={rejectionOffset} size={PAGE_SIZE} count={result.rejections.length} onChange={setRejectionOffset} />
       <h3>Сводка по абонентам</h3>
@@ -177,7 +179,7 @@ export function FileDetail({ id, partnerId, received, onClose, focusHeading }: {
             { label: "Режим", cell: (row) => <code>{row.mode_name}</code> },
             { label: "Статус", cell: (row) => <Status value={row.state} /> },
             { label: "Принято", numeric: true, cell: (row) => row.accepted },
-            { label: "Отклонено", numeric: true, cell: (row) => row.rejected },
+            { label: "Отклонено", numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
           ]} />
         <Pager offset={offset} size={PAGE_SIZE} count={value.attempts.length} onChange={setOffset} />
         <FileReport key={attemptId ?? "latest"} id={id} attemptId={attemptId} partnerId={partnerId} revision={revision} />

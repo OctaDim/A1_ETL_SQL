@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { formatTime, TIME_ZONE } from "./calendar";
 import { postJson, requestJson } from "./client";
-import { ErrorNotice, Icon, Modal, Notice, Pager, Status, Table } from "./components";
+import { AttentionValue, ErrorNotice, Icon, Modal, Notice, Pager, Status, Table, statusAttention, type AttentionTone } from "./components";
 import { PAGE_SIZE } from "./file-detail";
 import { useEndpoint } from "./query";
 
@@ -30,6 +30,11 @@ function runDuration(run: Run) {
 }
 
 const runPath = (id: string) => "airflow/runs/" + encodeURIComponent(id);
+
+function logAttention(message: string): AttentionTone | undefined {
+  if (message.startsWith("Ошибка ") || message.endsWith("с ошибкой.")) return "error";
+  if (message === "Airflow запланировал повтор шага.") return "warning";
+}
 
 export function AirflowPanel({ active, read, trigger }: {
   active: boolean; read: boolean; trigger: boolean;
@@ -205,7 +210,9 @@ function RunDetail({ id, read, created, onClose }: { id: string; read: boolean; 
           { label: "Шаг", cell: (row) => <button type="button" className="text-button"
             aria-pressed={task?.id === row.id} onClick={() => setTask(row)}>{row.id}<Icon name="chevron" /></button> },
           { label: "Статус", cell: (row) => <Status value={row.state} /> },
-          { label: "Попытка", numeric: true, cell: (row) => row.tryNumber || "—" },
+          { label: "Попытка", numeric: true, cell: (row) => (
+            <AttentionValue tone={row.tryNumber ? statusAttention(row.state) : undefined}>{row.tryNumber || "—"}</AttentionValue>
+          ) },
           { label: "Начало", cell: (row) => formatTime(row.startDate) },
           { label: "Длительность", cell: (row) => durationLabel(row.duration) },
         ]} />}
@@ -234,7 +241,7 @@ function TaskDetail({ runId, task }: { runId: string; task: Task }) {
     {tries.value && <Table label={"Попытки шага " + task.id} rows={tries.value.tries} rowKey={(row) => row.tryNumber}
       empty="Airflow ещё не записал попытки."
       columns={[
-        { label: "Попытка", cell: (row) => row.tryNumber },
+        { label: "Попытка", cell: (row) => <AttentionValue tone={statusAttention(row.state)}>{row.tryNumber}</AttentionValue> },
         { label: "Статус", cell: (row) => <Status value={row.state} /> },
         { label: "Начало", cell: (row) => formatTime(row.startDate) },
         { label: "Длительность", cell: (row) => durationLabel(row.duration) },
@@ -248,7 +255,11 @@ function TaskDetail({ runId, task }: { runId: string; task: Task }) {
       {logs.loading && <Notice>Загружаем журнал…</Notice>}
       <ErrorNotice error={logs.error} />
       {logs.value && (logs.value.messages.length
-        ? <pre tabIndex={0} className="payload" aria-label="Журнал Airflow">{logs.value.messages.join("\n")}</pre>
+        ? <pre tabIndex={0} className="payload" aria-label="Журнал Airflow">
+          {logs.value.messages.map((message, index) => <Fragment key={message}>
+            {index > 0 && "\n"}<AttentionValue tone={logAttention(message)}>{message}</AttentionValue>
+          </Fragment>)}
+        </pre>
         : <Notice>Технических сообщений пока нет.</Notice>)}
     </div>}
   </div>;

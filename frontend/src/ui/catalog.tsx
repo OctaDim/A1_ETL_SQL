@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { defaultDateRange } from "./calendar";
-import { BrowserError, can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
-import { ErrorNotice, Icon, Notice, Timing } from "./components";
+import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
+import { AttentionValue, ErrorNotice, Icon, Notice, Timing } from "./components";
+import { JsonValues } from "./json-values";
 import { useEndpoint } from "./query";
 
 type ParameterSchema = {
@@ -166,12 +167,16 @@ function OperationView({ operation, user, demo, onLogin }: {
       </details>
       <details className="catalog-description">
         <summary>Ожидаемые ответы</summary>
-        <dl>{operation.responses.map(({ status, description, example }) => (
-          <div key={status}>
-            <dt>HTTP {status}</dt><dd>{description}</dd>
-            {example != null && <dd><pre className="payload" tabIndex={0}>{JSON.stringify(example, null, 2)}</pre></dd>}
-          </div>
-        ))}</dl>
+        <dl>{operation.responses.map(({ status, description, example }) => {
+          const tone = /^[45](?:\d{2}|XX)$/i.test(status) ? "error" : undefined;
+          return <div key={status}>
+            <dt><AttentionValue tone={tone}>HTTP {status}</AttentionValue></dt>
+            <dd><AttentionValue tone={tone}>{description}</AttentionValue></dd>
+            {example != null && <dd><pre className="payload" tabIndex={0}>
+              <JsonValues value={example} health={operation.health} />
+            </pre></dd>}
+          </div>;
+        })}</dl>
       </details>
     </section>
     <section className="surface">
@@ -193,16 +198,16 @@ function OperationView({ operation, user, demo, onLogin }: {
       </form> : <Notice>{user ? "У этой сессии нет доступа к операции." : "Войдите, чтобы выполнить защищённый запрос."}
         {!user && <button type="button" className="button secondary small" onClick={onLogin}>Войти</button>}
       </Notice>}
-      {error && <Notice tone="error">
-        {error instanceof BrowserError ? <strong>HTTP {error.status}</strong> : null} {error.message}
-      </Notice>}
+      <ErrorNotice error={error} />
       {result && <div className="api-result">
-        <div className="surface-head subsection-head"><h3>Ответ HTTP {result.status}</h3>
+        <div className="surface-head subsection-head"><h3>Ответ <AttentionValue tone={result.status >= 400 ? "error" : undefined}>
+          HTTP {result.status}
+        </AttentionValue></h3>
           {(!operation.health || result.db_elapsed_ms !== null) && <Timing milliseconds={result.db_elapsed_ms} />}</div>
         {operation.health && <Notice tone={result.status === 200 ? "success" : "error"}>
           {result.status === 200 ? "Сервис готов." : "Сервис недоступен."}
         </Notice>}
-        <pre className="payload" tabIndex={0} aria-label="Тело ответа">{JSON.stringify(result.data, null, 2)}</pre>
+        <pre className="payload" tabIndex={0} aria-label="Тело ответа"><JsonValues value={result.data} health={operation.health} /></pre>
       </div>}
     </section>
   </div>;

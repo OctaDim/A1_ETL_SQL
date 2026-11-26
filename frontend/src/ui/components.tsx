@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { type DateRange, TIME_ZONE } from "./calendar";
+import { BrowserError } from "./client";
 
 type IconName = "files" | "pipeline" | "api" | "key" | "upload" | "run" | "out" | "chevron" | "refresh" | "arrow";
 
@@ -64,6 +65,21 @@ const statuses: Record<string, [label: string, tone: string]> = {
 export function Status({ value }: { value?: string | null }) {
   const [label, tone] = value ? (statuses[value] ?? [value, "slate"]) : ["Без статуса", "slate"];
   return <span className={"status status-" + tone}><span className="status-dot" aria-hidden="true" />{label}</span>;
+}
+
+export type AttentionTone = "error" | "warning";
+
+export function statusAttention(value?: string | null): AttentionTone | undefined {
+  if (value && statuses[value]?.[1] === "red") return "error";
+  if (value === "partial" || value === "up_for_retry") return "warning";
+}
+
+export function AttentionValue({ tone, children }: { tone?: AttentionTone; children: ReactNode }) {
+  return tone ? <strong className={"attention-value attention-" + tone}>{children}</strong> : <>{children}</>;
+}
+
+export function RejectedCount({ value }: { value: number }) {
+  return <AttentionValue tone={value > 0 ? "error" : undefined}>{value}</AttentionValue>;
 }
 
 export function Notice({ children, tone = "neutral" }: {
@@ -200,6 +216,7 @@ export function Modal({ open, title, onClose, children }: {
 export function ErrorNotice({ error, onRetry }: { error?: Error; onRetry?: () => void }) {
   if (!error) return null;
   return <Notice tone="error">
+    {error instanceof BrowserError && <AttentionValue tone="error">HTTP {error.status}</AttentionValue>}
     <span>{error.message}</span>
     {onRetry && <button className="button small secondary" type="button" onClick={onRetry}>Повторить</button>}
   </Notice>;

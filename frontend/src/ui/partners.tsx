@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { defaultDateRange, formatTime } from "./calendar";
 import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
-import { DateFilter, ErrorNotice, Icon, Notice, Pager, Status, Table, Timing, type Column } from "./components";
+import { AttentionValue, DateFilter, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { callColumns, FileDetail, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
+import { JsonValues } from "./json-values";
 import { useEndpoint, useOperation } from "./query";
 
 type UploadReceipt = { file_id: string; state: string; upload_complete?: boolean };
@@ -98,7 +99,10 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
     {receipt && <Notice tone={receipt.result.data.upload_complete === false ? "warning" : "success"}>
       <div><strong>{receipt.result.data.upload_complete === false ? "Принята часть файла" : "Файл принят"}</strong> <span>{receipt.filename}</span><br />
         ID <code>{receipt.result.data.file_id}</code></div>
-      <Status value={receipt.result.data.state} /><span>HTTP {receipt.result.status}</span>
+      <Status value={receipt.result.data.state} />
+      <AttentionValue tone={receipt.result.data.upload_complete === false ? "warning" : undefined}>
+        HTTP {receipt.result.status}
+      </AttentionValue>
       <Timing milliseconds={receipt.result.db_elapsed_ms} />
       {mayRead && <button className="button small secondary" type="button"
         onClick={() => setSelected(receipt.result.data.file_id)}>Открыть файл</button>}
@@ -157,7 +161,7 @@ function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => vo
         { label: "Статус", cell: (row) => <Status value={row.state} /> },
         { label: "Прочитано", numeric: true, cell: (row) => row.rows_read },
         { label: "Принято", numeric: true, cell: (row) => row.accepted },
-        { label: "Отклонено", numeric: true, cell: (row) => row.rejected },
+        { label: "Отклонено", numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
       ]} />;
     case "calls":
       return <Table label={label} rows={rows as CallRow[]} rowKey={(row) => String(row.file_id) + ":" + row.line_number}
@@ -176,8 +180,8 @@ function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => vo
         { label: "Дата изменения", cell: (row) => formatTime(row.edited ?? row.created) },
         { label: "Корректировка", cell: (row) => <details className="inline-details">
           <summary>Показать изменения</summary>
-          <p>До изменения</p><pre>{JSON.stringify(row.previous_values, null, 2)}</pre>
-          <p>После изменения</p><pre>{JSON.stringify(row.new_values, null, 2)}</pre>
+          <p>До изменения</p><pre><JsonValues value={row.previous_values} /></pre>
+          <p>После изменения</p><pre><JsonValues value={row.new_values} /></pre>
         </details> },
         { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.source_file)}>Открыть файл</button> },
       ]} />;

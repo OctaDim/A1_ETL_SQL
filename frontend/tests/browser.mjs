@@ -148,6 +148,30 @@ try {
   await catalogue({ healthChecks: [["Готовность приёма файлов", "partner-upload-health"]], upload: true,
     forbidden: [...staffChecks.map(([title]) => title), "Телефон с лучшей рассрочкой", "Суточный отчёт по использованию",
       "Количество таблиц по префиксам"] });
+  stage = "выделение ошибок CSV в ответе API";
+  await page.locator(".operation-list").getByText("Сводка по CSV", { exact: true }).click();
+  await page.locator('input[type="file"][name="file"]').setInputFiles(file);
+  await page.getByRole("button", { name: "Выполнить запрос" }).click();
+  const csvBody = page.getByLabel("Тело ответа");
+  await csvBody.waitFor();
+  assert.equal(JSON.parse(await csvBody.textContent()).quality.rejected, 1);
+  const marked = await csvBody.locator(".attention-error").allTextContents();
+  assert.deepEqual(marked, ["1", '"negative_duration_sec"', "1"]);
+  assert.equal(await csvBody.locator(".attention-warning").count(), 0);
+  const cleanCsv = Buffer.from(csv.toString().split("\n").slice(0, 2).join("\n") + "\n");
+  await page.locator('input[type="file"][name="file"]').setInputFiles({ ...file, buffer: cleanCsv });
+  await page.getByRole("button", { name: "Выполнить запрос" }).click();
+  await page.waitForFunction(() => {
+    const body = document.querySelector('[aria-label="Тело ответа"]');
+    return body && JSON.parse(body.textContent).quality.rejected === 0;
+  });
+  assert.equal(await csvBody.locator(".attention-value").count(), 0);
+  await page.locator(".operation-list").getByText("Загрузки партнёра", { exact: true }).click();
+  const from = page.locator('#panel-catalog input[name="from"]');
+  await page.locator('#panel-catalog input[name="to"]').fill(await from.inputValue());
+  await page.getByRole("button", { name: "Выполнить запрос" }).click();
+  const rejectedRequest = page.getByRole("alert").filter({ hasText: "HTTP 422" });
+  assert.equal(await rejectedRequest.locator(".attention-error").innerText(), "HTTP 422");
   assert.equal((await files()).filter(({ filename }) => /^demo-partner-111-\d{2}\.csv$/.test(filename)).length, 15);
   assert.equal((await csvCheck()).status(), 200);
   await page.getByRole("tab", { name: "Партнёры" }).click();
@@ -398,6 +422,16 @@ try {
   const logs = await page.request.get(runPath + "/tasks/process_files/logs?tryNumber=" + attempt.tryNumber);
   assert.equal(logs.status(), 200);
   assert.ok(Array.isArray((await logs.json()).messages));
+  const logPreview = (address) => address.pathname.endsWith("/logs");
+  await page.route(logPreview, (route) => route.fulfill({ json: {
+    messages: ["Ошибка обработки файла (ORA-00942)", "Airflow запланировал повтор шага.", "Файл обработан"],
+  } }));
+  await page.getByRole("button", { name: "Открыть журнал", exact: true }).first().click();
+  const journal = page.getByLabel("Журнал Airflow", { exact: true });
+  await journal.waitFor();
+  assert.deepEqual(await journal.locator(".attention-error").allTextContents(), ["Ошибка обработки файла (ORA-00942)"]);
+  assert.deepEqual(await journal.locator(".attention-warning").allTextContents(), ["Airflow запланировал повтор шага."]);
+  await page.unroute(logPreview);
 
   stage = "отчёт по файлу после ETL";
   await login("partner-111");
@@ -413,7 +447,19 @@ try {
   await uploadedFile.click();
   await report.getByRole("heading", { name: "Качество данных" }).waitFor();
   await report.getByRole("table", { name: "Принятые записи" }).getByText(firstCall, { exact: true }).waitFor();
-  await report.getByRole("table", { name: "Отклонённые строки" }).waitFor();
+  const rejections = report.getByRole("table", { name: "Отклонённые строки" });
+  await rejections.waitFor();
+  const rejectionMarks = rejections.locator(".attention-error");
+  assert.deepEqual(await rejectionMarks.allTextContents(), ["3", "Отрицательная длительность"]);
+  const errorMetric = report.locator(".metrics .metric-error");
+  assert.equal(await errorMetric.locator("dd").innerText(), "1");
+  assert.equal(await report.locator(".metrics > div:has(dt:text-is('Принято')).metric-error").count(), 0);
+  const reasons = report.getByRole("list", { name: "Причины отклонений" });
+  assert.deepEqual(await reasons.locator(".attention-error").allTextContents(), ["Отрицательная длительность", "1"]);
+  assert.ok(await rejectionMarks.first().evaluate((element) => {
+    const accent = getComputedStyle(element);
+    return Number(accent.fontWeight) >= 650 && accent.backgroundColor !== "rgba(0, 0, 0, 0)";
+  }));
   const quality = await page.request.post(bff + "app/partner-file-report", {
     headers, data: { params: { file_id: receipt.file_id } },
   });
