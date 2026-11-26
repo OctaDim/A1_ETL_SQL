@@ -25,12 +25,14 @@ API_AUTH_FILE = "api-auth.json"
 FRONTEND_CONFIG = "frontend-services.json"
 FRONTEND_ACCOUNTS = "frontend-test-users.json"
 FRONTEND = ROOT / "frontend"
-DEMO_MARKER = {"profile": "demo", "version": 2}
-LEGACY_DEMO_MARKER = {"profile": "demo", "version": 1}
+DEMO_MARKER = {"profile": "demo", "version": 3}
+LEGACY_DEMO_MARKERS = ({"profile": "demo", "version": 1}, {"profile": "demo", "version": 2})
 PARTNER_USERS = {"partner-111": "local-demo", "partner-333": "local-demo-b"}
 BFF_AIRFLOW_USERS = {"read": "bff-reader", "trigger": "bff-trigger"}
 # Published fixtures for the loopback demo only. Service credentials are generated separately.
-DEMO_PASSWORDS = {"partner-111": "pass-111", "partner-333": "pass-333", DEMO_OPERATOR: DEMO_OPERATOR_PASSWORD}
+DEMO_PASSWORDS = {
+    "partner-111": "TestPassword-111", "partner-333": "TestPassword-222", DEMO_OPERATOR: DEMO_OPERATOR_PASSWORD,
+}
 
 
 def check_profile(directory, oracle_state, stack, *, demo):
@@ -40,7 +42,7 @@ def check_profile(directory, oracle_state, stack, *, demo):
     if marker.exists() or marker.is_symlink():
         owned_directory(directory)
         document = read_json(marker)
-        if document not in (DEMO_MARKER, LEGACY_DEMO_MARKER):
+        if document not in (DEMO_MARKER, *LEGACY_DEMO_MARKERS):
             raise ValueError("Маркер демонстрационного профиля повреждён")
         if not demo:
             raise ValueError("Этот клон использует демонстрационный профиль. Запустите с --demo")
@@ -132,7 +134,7 @@ def prepare_demo_credentials(directory, oracle_state, stack):
             for filename, value in demo_documents().items():
                 save_json(stage / filename, value)
             stage.rename(directory)
-    elif version == LEGACY_DEMO_MARKER["version"]:
+    elif version != DEMO_MARKER["version"]:
         frontend = read_json(directory / FRONTEND_CONFIG)
         airflow = read_json(directory / AIRFLOW_USERS)
         validate_airflow_accounts(frontend, airflow)

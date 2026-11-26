@@ -167,7 +167,7 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
   if (credentials.error) return <ErrorNotice error={credentials.error} />;
   return <section className="surface">
     <div className="surface-head"><h2>Вход во frontend</h2></div>
-    <p className="hint">Оператор использует эту же учётную запись для входа в Airflow.</p>
+    <p className="hint">Оператор использует эту же учётную запись в Airflow и для чтения данных Oracle.</p>
     <Table label="Вход во frontend" rows={credentials.value.frontend} rowKey={(row) => row.login}
       empty="Данные для входа недоступны." columns={[
         { label: "Роль", cell: (row) => row.description },

@@ -20,7 +20,7 @@ from .config import (
     owned_directory, read_credentials, read_json, save_json,
 )
 from .demo import (
-    API_AUTH_FILE, FRONTEND, FRONTEND_ACCOUNTS, LEGACY_DEMO_MARKER, check_profile, frontend_build_environment,
+    API_AUTH_FILE, DEMO_MARKER, FRONTEND, FRONTEND_ACCOUNTS, check_profile, frontend_build_environment,
     frontend_environment, prepare_demo_credentials, prepare_frontend, ready_frontend,
 )
 
@@ -347,9 +347,10 @@ def start(args, local, stack, processes):
 
     frontend = None
     if args.demo:
-        if profile_version == LEGACY_DEMO_MARKER["version"]:
+        if profile_version and profile_version != DEMO_MARKER["version"]:
             print("Обновляем учётные записи локального демопрофиля", flush=True)
-            for name in ("frontend", *reversed(AIRFLOW_PROCESSES), "api"):
+            services = ("frontend", *reversed(AIRFLOW_PROCESSES), "api") if profile_version == 1 else ("frontend", "airflow-api")
+            for name in services:
                 processes.stop(name)
         if not processes.active("frontend"):
             port_available("frontend", ports["frontend"])
@@ -368,6 +369,9 @@ def start(args, local, stack, processes):
     start_oracle(state, ports["oracle"], secrets_dir, secrets)
     env = runtime_environment(secrets_dir, state, demo=args.demo)
     if args.demo:
+        print("Настраиваем и проверяем доступ оператора к Oracle", flush=True)
+        logged_command([sys.executable, "-m", "scripts.local_stack.demo_oracle"],
+                       processes.log_path("api-demo-oracle"), env=env, label="Не удалось подтвердить вход оператора в Oracle")
         print("Готовим тестовые CSV: 15 для первого партнёра и 10 для второго", flush=True)
         logged_command([sys.executable, "-m", "scripts.local_stack.demo_fixtures"],
                        processes.log_path("api-demo-fixtures"), env=env, label="Не удалось подготовить тестовые CSV")
@@ -440,7 +444,7 @@ def start(args, local, stack, processes):
     ):
         print(f"  {secrets_dir / filename} — {purpose}")
     if args.demo:
-        print(f"  {secrets_dir / FRONTEND_ACCOUNTS} — тестовые логины frontend и интерфейса Airflow")
+        print(f"  {secrets_dir / FRONTEND_ACCOUNTS} — тестовые логины frontend, Airflow и Oracle")
     print(f"Сертификат сервера Oracle: {oracle['server_cert_file']}")
 
 
