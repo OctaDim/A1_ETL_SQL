@@ -23,9 +23,9 @@ try {
   await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
   assert.equal(await page.getByRole("tab").count(), 1);
   await page.getByRole("heading", { name: "Вход в админ-панель" }).waitFor();
-  const warningText = "Для автоматического заполнения полей учетных записей нажмите кнопку 'Войти'. " +
+  const warningText = "Для быстрого заполнения полей учетных записей нажмите кнопку 'Войти'. " +
     "Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, " +
-    "демонстрационные учетные записи должны быть полностью удалены из системы.";
+    "учетные демо-записи должны быть полностью удалены из системы. Хэширование осуществляется.";
   const demoWarning = page.locator(".notice-warning").filter({ hasText: warningText });
   await demoWarning.waitFor();
   assert.equal((await demoWarning.innerText()).replace(/\s+/g, " ").trim(), warningText);
