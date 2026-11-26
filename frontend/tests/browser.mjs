@@ -21,7 +21,6 @@ try {
   await page.goto("/");
   await page.getByRole("tab", { name: "Тестовые учётные данные" }).click();
   await page.getByRole("heading", { name: "Вход во frontend" }).waitFor();
-  await page.getByRole("heading", { name: "Вход в Airflow" }).waitFor();
 
   const demo = await page.request.get(bff + "demo");
   assert.equal(demo.status(), 200);
@@ -30,6 +29,8 @@ try {
   const allAccounts = [...demoCredentials.frontend, ...demoCredentials.airflow];
   privateValues.push(...allAccounts.map((account) => account.password));
   const credentials = Object.fromEntries(demoCredentials.frontend.map((entry) => [entry.login, entry.password]));
+  assert.deepEqual(Object.keys(credentials).sort(), ["operator-a1", "partner-111", "partner-333"]);
+  assert.equal(await page.getByRole("table", { name: "Вход во frontend" }).getByRole("button", { name: "Войти" }).count(), 3);
   const headers = { Origin: origin };
 
   async function login(name, fromDemo = false) {
@@ -54,6 +55,14 @@ try {
     await top.getByText(name, { exact: true }).waitFor();
   }
 
+  async function files(params = {}, partnerId) {
+    const result = await page.request.post(bff + "app/partner-files", {
+      headers, data: { params: { from: "2026-01-01", to: "2099-01-01", limit: "100", ...params }, partnerId },
+    });
+    assert.equal(result.status(), 200);
+    return (await result.json()).data;
+  }
+
   const tag = randomUUID().replaceAll("-", "").slice(0, 12);
   const filename = `начисления-${tag}.csv`;
   const subscriber = `demo-subscriber-${tag}`;
@@ -76,7 +85,8 @@ try {
   assert.equal((await page.request.get(bff + "demo", { headers: { "X-Forwarded-Host": "example.test" } })).status(), 404);
 
   stage = "вход с демовкладки и загрузка через браузер";
-  await login("partner-a", true);
+  await login("partner-111", true);
+  assert.equal((await files()).filter(({ filename }) => /^demo-partner-111-\d{2}\.csv$/.test(filename)).length, 15);
   assert.equal((await csvCheck()).status(), 200);
   await page.getByRole("tab", { name: "Партнёры" }).click();
   await page.getByLabel("Файл для ETL").setInputFiles(file);
@@ -124,10 +134,13 @@ try {
   assert.equal(partial.byte_count, fragment.length);
 
   stage = "проверка чужого файла и операторских прав";
-  await login("partner-b");
+  await login("partner-333");
   assert.equal((await detail()).status(), 404);
   assert.equal((await detail("local-demo")).status(), 403);
-  await login("operator-read");
+  assert.equal((await files()).filter(({ filename }) => /^demo-partner-333-\d{2}\.csv$/.test(filename)).length, 10);
+  const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
+  assert.equal(forbidden.status(), 403);
+  await login("operator-a1");
   const partners = await page.request.get(bff + "partners");
   assert.deepEqual(new Set((await partners.json()).partners), new Set(["local-demo", "local-demo-b"]));
   const owned = await detail("local-demo");
@@ -136,9 +149,18 @@ try {
   assert.equal(ownedFile.filename, filename);
   assert.equal(ownedFile.checksum, createHash("sha256").update(csv).digest("hex"));
   assert.equal((await detail("local-demo-b")).status(), 404);
-  const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
-  assert.equal(forbidden.status(), 403);
   const session = await (await page.request.get(bff + "session")).json();
+
+  stage = "последний отчёт партнёра выбран по умолчанию";
+  const sections = page.getByRole("group", { name: "Разделы ETL" });
+  const reportsButton = sections.getByRole("button", { name: "Отчёты партнёров", pressed: true });
+  await reportsButton.waitFor();
+  const latest = (await files({ order: "newest", limit: "1" }, "local-demo"))[0];
+  const firstFile = page.getByRole("table", { name: "Файлы" }).locator('tbody tr[data-selected="true"]');
+  const report = page.getByRole("region", { name: "Отчёт по файлу" });
+  await firstFile.getByRole("button", { name: latest.filename, exact: true, pressed: true }).waitFor();
+  await report.getByText(latest.file_id, { exact: true }).waitFor();
+  await sections.getByRole("button", { name: "Запуски Airflow" }).click();
 
   stage = "ссылки Swagger и ReDoc рядом с Airflow";
   const airflowPanel = page.getByRole("heading", { name: "Запуски Airflow" }).locator("../..");
@@ -164,10 +186,7 @@ try {
   await airflowUiToken.dispose();
 
   stage = "подтверждение, запуск и состояние очереди";
-  await login("operator-trigger");
-  assert.equal((await page.request.get(bff + "airflow/runs")).status(), 403);
-  await page.getByRole("tab", { name: "ETL", exact: true }).click();
-  await page.getByRole("button", { name: "Запустить обработку сейчас" }).click();
+  await sections.getByRole("button", { name: "Запустить обработку сейчас" }).click();
   const started = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/api/bff/airflow/runs"));
   await page.getByRole("button", { name: "Подтвердить запуск" }).click();
@@ -189,11 +208,13 @@ try {
     await setTimeout(2000);
   }
   assert.equal(state, "success");
-  assert.equal((await page.request.get(runPath + "/tasks")).status(), 403);
+  assert.equal((await page.request.get(runPath + "/tasks")).status(), 200);
 
-  stage = "шаги и попытки DAG";
-  await login("operator-read");
-  await page.getByRole("button", { name: runId, exact: true }).click();
+  stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";
+  await login("operator-a1");
+  await sections.getByRole("button", { name: "Запуски Airflow" }).click();
+  const selectedRun = page.getByRole("table", { name: "История запусков Airflow" }).locator('tbody tr[data-selected="true"]');
+  await selectedRun.getByRole("button", { name: runId, exact: true, pressed: true }).waitFor();
   await page.getByRole("button", { name: "process_files", exact: true }).click();
   const tries = await page.request.get(runPath + "/tasks/process_files/tries");
   assert.equal(tries.status(), 200);
@@ -204,9 +225,17 @@ try {
   assert.ok(Array.isArray((await logs.json()).messages));
 
   stage = "отчёт по файлу после ETL";
-  await login("partner-a");
-  await page.getByRole("button", { name: filename, exact: true }).click();
-  const report = page.getByRole("region", { name: "Отчёт по файлу" });
+  await login("partner-111");
+  const uploads = page.getByRole("table", { name: "Загрузки партнёра" });
+  await uploads.waitFor();
+  const uploadedFile = uploads.getByRole("button", { name: filename, exact: true });
+  for (let nextPage = 1; !(await uploadedFile.count()); nextPage++) {
+    const next = page.getByRole("button", { name: "Далее", exact: true });
+    assert.ok(await next.count() && await next.isEnabled(), "Загруженный файл отсутствует в списке");
+    await next.click();
+    await page.getByText(new RegExp(`^Строки ${nextPage * 20 + 1}–`)).waitFor();
+  }
+  await uploadedFile.click();
   await report.getByRole("heading", { name: "Качество данных" }).waitFor();
   await report.getByRole("table", { name: "Принятые записи" }).getByText(firstCall, { exact: true }).waitFor();
   await report.getByRole("table", { name: "Отклонённые строки" }).waitFor();

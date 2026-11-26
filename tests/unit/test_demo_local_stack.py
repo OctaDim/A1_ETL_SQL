@@ -73,7 +73,7 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
             assert api_tokens["partners"][name]["partner_" + role + "_token"] == tokens[field]
 
     passwords = {entry["login"]: entry["password"] for entry in accounts["frontend"]}
-    assert set(passwords) == {"partner-a", "partner-b", "operator-read", "operator-trigger"}
+    assert passwords == {"partner-111": "pass-111", "partner-333": "pass-333", "operator-a1": "pass-a1:"}
     for user in frontend["users"]:
         algorithm, salt, expected = user["passwordHash"].split(":")
         assert algorithm == "scrypt"
@@ -82,11 +82,83 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
         assert digest.hex() == expected
 
     visible_airflow_users = {account["login"] for account in accounts["airflow"]}
-    assert visible_airflow_users == {"demo-viewer"}
-    assert set(read_json(directory / AIRFLOW_USERS)) == {"admin", "demo-viewer", "bff-reader", "bff-trigger"}
+    assert visible_airflow_users == {"operator-a1"}
+    airflow = read_json(directory / AIRFLOW_USERS)
+    assert set(airflow) == {"operator-a1", "bff-reader", "bff-trigger"}
+    assert airflow["operator-a1"] == passwords["operator-a1"]
     role_by_login = {u["login"]: set(u["permissions"]) for u in frontend["users"]}
-    assert role_by_login["operator-read"] == {"airflow.read", "reports.read_all"}
-    assert role_by_login["operator-trigger"] == {"airflow.trigger"}
+    assert role_by_login["operator-a1"] == {"airflow.read", "reports.read_all", "airflow.trigger"}
+
+
+def test_legacy_demo_migration_keeps_service_credentials(demo_paths):
+    from scripts.local_stack import demo
+    from scripts.local_stack.config import AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, ORACLE_FILE, read_json
+
+    directory, _, _ = demo_paths
+    original = demo.prepare_demo_credentials(*demo_paths)
+    frontend = original[demo.FRONTEND_CONFIG]
+    airflow = {key: value for key, value in original[AIRFLOW_USERS].items() if key != "operator-a1"}
+    save_json(directory / demo.FRONTEND_CONFIG, {**frontend, "users": [{"login": "operator-read"}]})
+    save_json(directory / demo.FRONTEND_ACCOUNTS, {"frontend": [], "airflow": []})
+    save_json(directory / AIRFLOW_USERS, {**airflow, "demo-viewer": "synthetic-legacy", "admin": "synthetic-legacy"})
+    save_json(directory / demo.DEMO_PROFILE, demo.LEGACY_DEMO_MARKER)
+
+    updated = demo.prepare_demo_credentials(*demo_paths)
+    assert read_json(directory / demo.DEMO_PROFILE) == demo.DEMO_MARKER
+    assert {user["login"] for user in updated[demo.FRONTEND_CONFIG]["users"]} == {"partner-111", "partner-333", "operator-a1"}
+    assert updated[demo.FRONTEND_CONFIG]["partners"] == frontend["partners"]
+    assert updated[demo.FRONTEND_CONFIG]["airflow"] == frontend["airflow"]
+    for filename in (ORACLE_FILE, API_FILE, demo.API_AUTH_FILE, AIRFLOW_KEYS):
+        assert updated[filename] == original[filename]
+
+
+def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypatch):
+    from collections import Counter, defaultdict
+
+    from a1_service.calls import validate_calls
+    from scripts.local_stack import demo_fixtures
+
+    receipts = {}
+
+    def register(_pool, metadata):
+        file_id = metadata["file_id"]
+        if len(receipts) == 7 and file_id not in receipts:
+            raise OSError("test registration error")
+        receipts[file_id] = metadata
+
+    monkeypatch.setattr(demo_fixtures, "register", register)
+    with pytest.raises(OSError, match="registration"):
+        demo_fixtures.seed(tmp_path, None)
+    published = {path.name: (path / "payload").read_bytes() for path in tmp_path.iterdir()}
+    assert len(published) == 8
+
+    monkeypatch.setattr(demo_fixtures, "register", lambda _pool, row: receipts.setdefault(row["file_id"], row))
+    demo_fixtures.seed(tmp_path, None)
+    demo_fixtures.seed(tmp_path, None)
+    assert Counter(row["partner_id"] for row in receipts.values()) == {"local-demo": 15, "local-demo-b": 10}
+    assert len(list(tmp_path.iterdir())) == 25
+    for file_id, content in published.items():
+        assert (tmp_path / file_id / "payload").read_bytes() == content
+    reports = defaultdict(dict)
+    for file_id, row in receipts.items():
+        with (tmp_path / file_id / "payload").open("rb") as stream:
+            index = int(row["filename"].rsplit("-", 1)[1].split(".")[0])
+            reports[row["partner_id"]][index] = validate_calls(stream, partner=True).quality()
+        assert row["upload_complete"] == 1
+    for files in reports.values():
+        assert files[1] == {"rows": 2, "accepted": 2, "rejected": 0, "reasons": {}, "file_error": None}
+        assert files[2]["accepted"] == 1
+        assert files[2]["reasons"] == {"missing_duration_sec": 1, "missing_cost": 1}
+        assert files[3]["reasons"] == {"negative_duration_sec": 1, "negative_cost": 1}
+        assert files[4]["reasons"] == {"duplicate_call_id": 1}
+        assert files[5]["reasons"] == {"conflicting_call_id": 2}
+        assert set(files[6]["reasons"]) == {
+            "invalid_start_time", "invalid_duration_sec", "invalid_cost", "invalid_status", "invalid_column_count",
+            "missing_call_id", "missing_subscriber_id", "invalid_call_id", "invalid_subscriber_id",
+        }
+        assert files[7]["file_error"] == "invalid_header"
+        assert files[8]["file_error"] == "truncated_row" and files[8]["accepted"] == 1
+        assert set(files[8]["reasons"]) == {"invalid_csv_syntax", "invalid_utf8", "truncated_row"}
 
 
 def test_demo_reuses_its_credentials_and_reports_missing_inputs(demo_paths):
@@ -189,10 +261,10 @@ def test_demo_readiness_uses_the_frontend_to_check_distinct_partners_and_airflow
         return {"data": [], "db_elapsed_ms": 0}, {}
 
     monkeypatch.setattr(demo, "frontend_request", request)
-    accounts = {"frontend": [{"login": login, "password": "fixture"} for login in (*demo.PARTNER_USERS, demo.VIEWER)]}
+    accounts = {"frontend": [{"login": login, "password": "fixture"} for login in (*demo.PARTNER_USERS, demo.DEMO_OPERATOR)]}
     assert demo.ready_frontend(None, 3000, accounts)
-    assert checked == [("partner-a", "app/partner-files"), ("partner-b", "app/partner-files"),
-                       ("operator-read", "airflow/runs?limit=1")]
+    assert checked == [("partner-111", "app/partner-files"), ("partner-333", "app/partner-files"),
+                       ("operator-a1", "airflow/runs?limit=1")]
     assert current_session is None
 
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { authenticate, clearSession, createSession, ensureOrigin, getUser, requirePermission } from "../src/server/auth.ts";
-import { demoAccounts } from "../src/server/config.ts";
+import { demoAccounts, getConfig } from "../src/server/config.ts";
 import { hashPassword, verifyPassword } from "../src/server/password.ts";
 
 test("HTTPS sessions expire and revoke on the server without storing the browser token", async () => {
@@ -15,18 +15,21 @@ test("HTTPS sessions expire and revoke on the server without storing the browser
     const password = "fixture password for session";
     const digest = await hashPassword(password);
     assert.equal(await verifyPassword(password, digest), true);
-    await writeFile(config, JSON.stringify({
+    const settings = {
       users: [{ login: "partner-one", passwordHash: digest, partnerId: "one", permissions: ["partner.read"] }],
       partners: { one: { readToken: "read_token_placeholder_for_test" } },
       airflow: { read: { username: "read-airflow", password: "fixture" },
         trigger: { username: "trigger-airflow", password: "fixture" } },
-    }), { mode: 0o600 });
+    };
     Object.assign(process.env, {
       A1_FRONTEND_CONFIG: config, A1_FRONTEND_STATE: join(folder, "state"),
       A1_FRONTEND_ORIGIN: "https://web.example", A1_FRONTEND_MODE: "remote",
       A1_API_BASE_URL: "https://api.example", AIRFLOW_API_BASE_URL: "https://airflow.example",
       AIRFLOW_UI_URL: "https://airflow.example/", AIRFLOW_DAG_URL: "https://airflow.example/dags/partner_charges",
     });
+    await writeFile(config, JSON.stringify({ ...settings, profile: "demo" }), { mode: 0o600 });
+    assert.throws(getConfig, { status: 503 });
+    await writeFile(config, JSON.stringify(settings), { mode: 0o600 });
     const incoming = new Request("https://web.example", { headers: { Origin: "https://web.example" } });
     ensureOrigin(incoming);
     assert.throws(() => ensureOrigin(new Request("https://web.example", {

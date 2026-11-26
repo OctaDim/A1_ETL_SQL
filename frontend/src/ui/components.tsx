@@ -81,11 +81,12 @@ export function Timing({ milliseconds }: { milliseconds?: number | null }) {
 
 export type Column<Row> = { label: string; cell: (row: Row) => ReactNode; numeric?: boolean };
 
-export function Table<Row>({ rows, columns, rowKey, label, empty = "Записей за выбранный период нет." }: {
+export function Table<Row>({ rows, columns, rowKey, label, selectedKey, empty = "Записей за выбранный период нет." }: {
   rows: Row[];
   columns: Column<Row>[];
   rowKey: (row: Row) => string | number;
   label: string;
+  selectedKey?: string | number;
   empty?: string;
 }) {
   if (rows.length === 0) return <Notice>{empty}</Notice>;
@@ -95,7 +96,7 @@ export function Table<Row>({ rows, columns, rowKey, label, empty = "Записе
       <thead><tr>{columns.map(({ label, numeric }) => (
         <th key={label} scope="col" className={numeric ? "numeric" : undefined}>{label}</th>
       ))}</tr></thead>
-      <tbody>{rows.map((row) => <tr key={rowKey(row)}>
+      <tbody>{rows.map((row) => <tr key={rowKey(row)} data-selected={rowKey(row) === selectedKey || undefined}>
         {columns.map(({ label, numeric, cell }) => (
           <td key={label} className={numeric ? "numeric" : undefined}>{cell(row)}</td>
         ))}

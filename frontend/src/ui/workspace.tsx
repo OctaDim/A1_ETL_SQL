@@ -84,11 +84,8 @@ export function Workspace() {
         <ErrorNotice error={logoutError} />
         {session.loading && <Notice>Проверяем сессию…</Notice>}
         {active === "partners" && user && <Partners key={user.login} user={user} demo={isDemo} />}
-        {active === "etl" && user && <div className="workspace-grid">
-          {reportPermission && <ReportBrowser key={"reports-" + user.login} />}
-          {(readAirflow || triggerAirflow) && <AirflowPanel key={"airflow-" + user.login}
-            read={readAirflow} trigger={triggerAirflow} links={session.value?.links ?? null} demo={isDemo} />}
-        </div>}
+        {active === "etl" && user && <EtlWorkspace key={user.login} reports={reportPermission}
+          readAirflow={readAirflow} triggerAirflow={triggerAirflow} links={session.value?.links ?? null} demo={isDemo} />}
         {active === "catalog" && !session.loading && <Catalog key={user?.login ?? "guest"} user={user} demo={isDemo} onLogin={() => openLogin()} />}
         {active === "demo" && isDemo && <DemoCredentials onChoose={openLogin} />}
       </section>
@@ -103,6 +100,29 @@ export function Workspace() {
         onSuccess={() => { setLoginOpen(false); setPrefill(undefined); setRevision((value) => value + 1); setTab(null); }} />
     </Modal>
   </>;
+}
+
+function EtlWorkspace({ reports, readAirflow, triggerAirflow, links, demo }: {
+  reports: boolean; readAirflow: boolean; triggerAirflow: boolean; links: Session["links"]; demo: boolean;
+}) {
+  const airflow = readAirflow || triggerAirflow;
+  const [section, setSection] = useState<"reports" | "airflow">(reports ? "reports" : "airflow");
+  const [confirm, setConfirm] = useState(false);
+
+  return <div className="workspace-grid">
+    <div className="actions etl-actions" role="group" aria-label="Разделы ETL">
+      {reports && <button type="button" className="button secondary" aria-pressed={section === "reports"}
+        onClick={() => setSection("reports")}>Отчёты партнёров</button>}
+      {airflow && <button type="button" className="button secondary" aria-pressed={section === "airflow"}
+        onClick={() => setSection("airflow")}>Запуски Airflow</button>}
+      {triggerAirflow && <button type="button" className="button primary" onClick={() => {
+        setSection("airflow"); setConfirm(true);
+      }}><Icon name="run" />Запустить обработку сейчас</button>}
+    </div>
+    {reports && <ReportBrowser active={section === "reports"} />}
+    {airflow && <AirflowPanel active={section === "airflow"} read={readAirflow}
+      links={links} demo={demo} confirm={confirm} onConfirmChange={setConfirm} />}
+  </div>;
 }
 
 function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
@@ -142,26 +162,19 @@ function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
 }
 
 function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => void }) {
-  const credentials = useEndpoint<{ frontend: DemoAccount[]; airflow: DemoAccount[] }>("demo");
+  const credentials = useEndpoint<{ frontend: DemoAccount[] }>("demo");
   if (credentials.loading) return <Notice>Загружаем данные для входа…</Notice>;
   if (credentials.error) return <ErrorNotice error={credentials.error} />;
-  return <div className="workspace-grid">
-    {([
-      ["Вход во frontend", credentials.value.frontend, true],
-      ["Вход в Airflow", credentials.value.airflow, false],
-    ] as const).map(([label, accounts, frontend]) => (
-      <section className="surface" key={label}>
-        <div className="surface-head"><h2>{label}</h2></div>
-        <Table label={label} rows={accounts} rowKey={(row) => row.login} empty="Данные для входа недоступны."
-          columns={[
-            { label: "Роль", cell: (row) => row.description },
-            { label: "Логин", cell: (row) => <code>{row.login}</code> },
-            { label: "Пароль", cell: (row) => <code>{row.password}</code> },
-            ...(frontend ? [{ label: "Действие", cell: (row: DemoAccount) => (
-              <button type="button" className="text-button" onClick={() => onChoose(row)}>Войти</button>
-            ) }] : []),
-          ]} />
-      </section>
-    ))}
-  </div>;
+  return <section className="surface">
+    <div className="surface-head"><h2>Вход во frontend</h2></div>
+    <p className="hint">Оператор использует эту же учётную запись для входа в Airflow.</p>
+    <Table label="Вход во frontend" rows={credentials.value.frontend} rowKey={(row) => row.login}
+      empty="Данные для входа недоступны." columns={[
+        { label: "Роль", cell: (row) => row.description },
+        { label: "Логин", cell: (row) => <code>{row.login}</code> },
+        { label: "Пароль", cell: (row) => <code>{row.password}</code> },
+        { label: "Действие", cell: (row) => <button type="button" className="text-button"
+          onClick={() => onChoose(row)}>Войти</button> },
+      ]} />
+  </section>;
 }

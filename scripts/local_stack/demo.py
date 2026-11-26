@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from oracle.launcher import ROOT, SECRET_NAMES, generate_password, write_private
 
 from .config import (
-    AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, DEMO_AIRFLOW_ROLES, ORACLE_FILE,
+    AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, DEMO_OPERATOR, DEMO_OPERATOR_PASSWORD, ORACLE_FILE,
     owned_directory, read_credentials, read_json, save_json,
 )
 
@@ -25,9 +25,12 @@ API_AUTH_FILE = "api-auth.json"
 FRONTEND_CONFIG = "frontend-services.json"
 FRONTEND_ACCOUNTS = "frontend-test-users.json"
 FRONTEND = ROOT / "frontend"
-DEMO_MARKER = {"profile": "demo", "version": 1}
-PARTNER_USERS = {"partner-a": "local-demo", "partner-b": "local-demo-b"}
-VIEWER = "operator-read"
+DEMO_MARKER = {"profile": "demo", "version": 2}
+LEGACY_DEMO_MARKER = {"profile": "demo", "version": 1}
+PARTNER_USERS = {"partner-111": "local-demo", "partner-333": "local-demo-b"}
+BFF_AIRFLOW_USERS = {"read": "bff-reader", "trigger": "bff-trigger"}
+# Published fixtures for the loopback demo only. Service credentials are generated separately.
+DEMO_PASSWORDS = {"partner-111": "pass-111", "partner-333": "pass-333", DEMO_OPERATOR: DEMO_OPERATOR_PASSWORD}
 
 
 def check_profile(directory, oracle_state, stack, *, demo):
@@ -36,11 +39,12 @@ def check_profile(directory, oracle_state, stack, *, demo):
         raise ValueError(f"Приватная папка должна принадлежать этому клону: {directory}")
     if marker.exists() or marker.is_symlink():
         owned_directory(directory)
-        if read_json(marker) != DEMO_MARKER:
+        document = read_json(marker)
+        if document not in (DEMO_MARKER, LEGACY_DEMO_MARKER):
             raise ValueError("Маркер демонстрационного профиля повреждён")
         if not demo:
             raise ValueError("Этот клон использует демонстрационный профиль. Запустите с --demo")
-        return True
+        return document["version"]
 
     if demo and (
         (directory.is_dir() and any(directory.iterdir()))
@@ -59,29 +63,32 @@ def password_hash(password):
     return f"scrypt:{salt.hex()}:{digest.hex()}"
 
 
-def demo_documents():
-    passwords = {login: secrets.token_urlsafe(24) for login in DEMO_AIRFLOW_ROLES}
-    partner_tokens = {
-        partner: {"readToken": secrets.token_urlsafe(32), "uploadToken": secrets.token_urlsafe(32)}
-        for partner in PARTNER_USERS.values()
-    }
+def demo_logins():
     accounts = [
         (login, partner, ["partner.read", "partner.upload"], f"Тестовый партнёр {index}")
         for index, (login, partner) in enumerate(PARTNER_USERS.items(), 1)
     ]
-    accounts.extend([
-        (VIEWER, None, ["reports.read_all", "airflow.read"], "Оператор просмотра"),
-        ("operator-trigger", None, ["airflow.trigger"], "Оператор запуска"),
-    ])
+    accounts.append((DEMO_OPERATOR, None, ["reports.read_all", "airflow.read", "airflow.trigger"], "Оператор"))
     users = []
     frontend_logins = []
     for login, partner, permissions, description in accounts:
-        password = secrets.token_urlsafe(24)
+        password = DEMO_PASSWORDS[login]
         user = {"login": login, "passwordHash": password_hash(password), "permissions": permissions}
         if partner is not None:
             user["partnerId"] = partner
         users.append(user)
         frontend_logins.append({"login": login, "password": password, "description": description})
+    return users, {"frontend": frontend_logins, "airflow": [frontend_logins[-1]]}
+
+
+def demo_documents():
+    passwords = {user: secrets.token_urlsafe(24) for user in BFF_AIRFLOW_USERS.values()}
+    passwords[DEMO_OPERATOR] = DEMO_PASSWORDS[DEMO_OPERATOR]
+    partner_tokens = {
+        partner: {"readToken": secrets.token_urlsafe(32), "uploadToken": secrets.token_urlsafe(32)}
+        for partner in PARTNER_USERS.values()
+    }
+    users, frontend_accounts = demo_logins()
 
     api_auth = [
         {"partner_id": partner, "permissions": [permission],
@@ -105,23 +112,19 @@ def demo_documents():
             "airflow_fernet_key": urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii"),
         },
         FRONTEND_CONFIG: {
+            "profile": "demo",
             "users": users,
             "partners": partner_tokens,
-            "airflow": {
-                "read": {"username": "bff-reader", "password": passwords["bff-reader"]},
-                "trigger": {"username": "bff-trigger", "password": passwords["bff-trigger"]},
-            },
+            "airflow": {purpose: {"username": login, "password": passwords[login]}
+                        for purpose, login in BFF_AIRFLOW_USERS.items()},
         },
-        FRONTEND_ACCOUNTS: {
-            "frontend": frontend_logins,
-            "airflow": [{"login": "demo-viewer", "password": passwords["demo-viewer"],
-                         "description": "Просмотр в интерфейсе Airflow"}],
-        },
+        FRONTEND_ACCOUNTS: frontend_accounts,
     }
 
 
 def prepare_demo_credentials(directory, oracle_state, stack):
-    if not check_profile(directory, oracle_state, stack, demo=True):
+    version = check_profile(directory, oracle_state, stack, demo=True)
+    if not version:
         if directory.exists():
             owned_directory(directory)
         with TemporaryDirectory(prefix=".demo-secrets-", dir=directory.parent) as staging:
@@ -129,16 +132,32 @@ def prepare_demo_credentials(directory, oracle_state, stack):
             for filename, value in demo_documents().items():
                 save_json(stage / filename, value)
             stage.rename(directory)
+    elif version == LEGACY_DEMO_MARKER["version"]:
+        frontend = read_json(directory / FRONTEND_CONFIG)
+        airflow = read_json(directory / AIRFLOW_USERS)
+        validate_airflow_accounts(frontend, airflow)
+        updated = {login: airflow[login] for login in BFF_AIRFLOW_USERS.values()}
+        updated[DEMO_OPERATOR] = DEMO_PASSWORDS[DEMO_OPERATOR]
+        users, accounts = demo_logins()
+        save_json(directory / FRONTEND_CONFIG, {**frontend, "profile": "demo", "users": users})
+        save_json(directory / FRONTEND_ACCOUNTS, accounts)
+        save_json(directory / AIRFLOW_USERS, updated)
+        save_json(directory / DEMO_PROFILE, DEMO_MARKER)
     settings = read_credentials(directory, oracle_state, demo=True)
     for filename in (API_AUTH_FILE, FRONTEND_CONFIG, FRONTEND_ACCOUNTS):
         settings[filename] = read_json(directory / filename)
-    frontend = settings[FRONTEND_CONFIG]
-    accounts = frontend.get("airflow") if isinstance(frontend, dict) else None
-    for purpose, username in (("read", "bff-reader"), ("trigger", "bff-trigger")):
-        expected = {"username": username, "password": settings[AIRFLOW_USERS][username]}
-        if not isinstance(accounts, dict) or accounts.get(purpose) != expected:
-            raise ValueError("Служебные настройки Airflow во frontend не совпадают с демопрофилем")
+    validate_airflow_accounts(settings[FRONTEND_CONFIG], settings[AIRFLOW_USERS])
     return settings
+
+
+def validate_airflow_accounts(frontend, passwords):
+    accounts = frontend.get("airflow") if isinstance(frontend, dict) else None
+    if not isinstance(accounts, dict) or not isinstance(passwords, dict):
+        raise ValueError("Служебные настройки Airflow во frontend не совпадают с демопрофилем")
+    for purpose, username in BFF_AIRFLOW_USERS.items():
+        expected = {"username": username, "password": passwords.get(username)}
+        if not isinstance(expected["password"], str) or accounts.get(purpose) != expected:
+            raise ValueError("Служебные настройки Airflow во frontend не совпадают с демопрофилем")
 
 
 def frontend_build_environment(local, env):
@@ -261,7 +280,7 @@ def ready_frontend(opener, port, accounts):
     params = {"from": str(today - timedelta(days=1)), "to": str(today + timedelta(days=1)), "limit": "1"}
     for login, endpoint, args, key in (
         *[(login, "app/partner-files", {"params": params}, "data") for login in PARTNER_USERS],
-        (VIEWER, "airflow/runs?limit=1", None, "runs"),
+        (DEMO_OPERATOR, "airflow/runs?limit=1", None, "runs"),
     ):
         profile, headers = frontend_request(
             opener, origin, "login", data={"login": login, "password": credentials[login]},

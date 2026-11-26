@@ -140,6 +140,7 @@ export function getConfig(): Config {
   const configPath = configuredPath("A1_FRONTEND_CONFIG");
   const data = readPrivateJson(configPath);
   if (!record(data) || !record(data.airflow)) return invalid("A1_FRONTEND_CONFIG");
+  if (data.profile === "demo" && mode !== "demo") return invalid("демопрофиля BFF");
   const partners = partnerTokens(data.partners);
   const airflow = { read: serviceAccount(data.airflow.read), trigger: serviceAccount(data.airflow.trigger) };
   if (airflow.read.username === airflow.trigger.username) return invalid("airflow");

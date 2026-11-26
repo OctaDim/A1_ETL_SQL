@@ -45,9 +45,10 @@ function UploadForm({ onReceived, demo }: {
   </section>;
 }
 
-function fileColumns(onSelect: (id: string) => void): Column<FileRow>[] {
+function fileColumns(onSelect: (id: string) => void, selected?: string | null): Column<FileRow>[] {
   return [
-    { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.file_id)}>
+    { label: "Файл", cell: (row) => <button type="button" className="text-button"
+      aria-pressed={selected === undefined ? undefined : selected === row.file_id} onClick={() => onSelect(row.file_id)}>
       {row.filename}<Icon name="chevron" />
     </button> },
     { label: "Получен", cell: (row) => formatTime(row.received_at) },
@@ -122,11 +123,12 @@ const views = {
 type View = keyof typeof views;
 type ReportRow = FileRow | AttemptRow | CallRow | MartRow | HistoryRow;
 
-function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => void) {
+function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => void, selected: string | null) {
   const label = views[view].title;
   switch (view) {
     case "files":
-      return <Table label={label} rows={rows as FileRow[]} rowKey={(row) => row.file_id} columns={fileColumns(onSelect)} />;
+      return <Table label={label} rows={rows as FileRow[]} rowKey={(row) => row.file_id}
+        selectedKey={selected ?? undefined} columns={fileColumns(onSelect, selected)} />;
     case "attempts":
       return <Table label={label} rows={rows as AttemptRow[]} rowKey={(row) => row.attempt_id} columns={[
         { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.file_id)}>
@@ -163,8 +165,8 @@ function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => vo
   }
 }
 
-export function ReportBrowser() {
-  const partners = useEndpoint<{ partners: string[] }>("partners");
+export function ReportBrowser({ active }: { active: boolean }) {
+  const partners = useEndpoint<{ partners: string[] }>("partners", { enabled: active });
   const [chosen, setChosen] = useState("");
   const partnerId = chosen || partners.value?.partners[0];
   const [view, setView] = useState<View>("files");
@@ -172,14 +174,18 @@ export function ReportBrowser() {
   const [filter, setFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [selected, setSelected] = useState<string>();
+  const [selection, setSelection] = useState<string | null>();
   const field = view === "calls" || view === "mart" ? "subscriber_id" : view === "history" ? "call_id" : null;
   const params: Params = {
     ...range, limit: String(PAGE_SIZE), offset: String(offset), ...(field && filter ? { [field]: filter } : {}),
+    ...(view === "files" && { order: "newest" }),
   };
-  const report = useOperation<ReportRow[]>(views[view].operation, params, { partnerId, enabled: Boolean(partnerId), revision });
+  const report = useOperation<ReportRow[]>(views[view].operation, params,
+    { partnerId, enabled: active && Boolean(partnerId), revision });
+  const latest = view === "files" ? (report.value?.data as FileRow[] | undefined)?.[0]?.file_id : undefined;
+  const selected = selection === undefined ? latest ?? null : selection;
 
-  return <>
+  return <div className="workspace-grid" hidden={!active}>
     <section className="surface">
       <div className="surface-head"><h2>Отчёты партнёров</h2><div className="actions">
         <Timing milliseconds={report.value?.db_elapsed_ms} />
@@ -193,18 +199,19 @@ export function ReportBrowser() {
       {partnerId && <>
         <div className="toolbar report-selectors">
           <label>Партнёр<select value={partnerId} onChange={(event) => {
-            setChosen(event.target.value); setOffset(0); setSelected(undefined);
+            setChosen(event.target.value); setOffset(0); setSelection(undefined);
           }}>
             {partners.value?.partners.map((id) => <option value={id} key={id}>{id}</option>)}
           </select></label>
           <label>Отчёт<select value={view} onChange={(event) => {
-            setView(event.target.value as View); setFilter(""); setOffset(0); setSelected(undefined);
+            setView(event.target.value as View); setFilter(""); setOffset(0); setSelection(undefined);
           }}>
             {(Object.keys(views) as View[]).map((item) => <option value={item} key={item}>{views[item].title}</option>)}
           </select></label>
         </div>
         <DateFilter key={view} value={range} onChange={(next, data) => {
-          setRange(next); setFilter(String(data.get("reportFilter") ?? "").trim()); setOffset(0);
+          setRange(next); setFilter(String(data.get("reportFilter") ?? "").trim());
+          setOffset(0); setSelection(undefined);
         }}>
           {field && <label>{field === "call_id" ? "ID вызова" : "ID абонента"}
             <input type="search" name="reportFilter" maxLength={128} />
@@ -213,12 +220,14 @@ export function ReportBrowser() {
         {report.loading && <Notice>Загружаем отчёт…</Notice>}
         <ErrorNotice error={report.error} onRetry={() => setRevision((value) => value + 1)} />
         {report.value && <>
-          {reportTable(view, report.value.data, setSelected)}
-          <Pager offset={offset} size={PAGE_SIZE} count={report.value.data.length} onChange={setOffset} />
+          {reportTable(view, report.value.data, setSelection, selected)}
+          <Pager offset={offset} size={PAGE_SIZE} count={report.value.data.length} onChange={(next) => {
+            setOffset(next); setSelection(undefined);
+          }} />
         </>}
       </>}
     </section>
-    {partnerId && selected && <FileDetail key={partnerId + ":" + selected} id={selected} partnerId={partnerId}
-      onClose={() => setSelected(undefined)} />}
-  </>;
+    {active && partnerId && selected && <FileDetail key={partnerId + ":" + selected} id={selected} partnerId={partnerId}
+      onClose={() => setSelection(null)} />}
+  </div>;
 }

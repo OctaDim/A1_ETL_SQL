@@ -2,7 +2,7 @@
 
 import json
 from datetime import UTC, date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 
@@ -26,8 +26,11 @@ FILES = """
 """
 FILES_PERIOD = FILES + """
     AND f.received_at >= :date_from AND f.received_at < :date_to
-    ORDER BY f.received_at, f.file_id
-""" + PAGINATION
+"""
+FILE_ORDERS = {
+    "oldest": " ORDER BY f.received_at, f.file_id",
+    "newest": " ORDER BY f.received_at DESC, f.file_id DESC",
+}
 ATTEMPTS = """
     SELECT a.id AS attempt_id, a.file_id, a.mode_name, a.state, a.rows_read, a.accepted, a.rejected,
            a.changed, a.file_error, a.duplicate_of, a.created, a.updated
@@ -134,8 +137,12 @@ PartnerRead = Annotated[Reader, Depends(Reader)]
 
 
 @router.get("/files")
-def list_files(reader: PartnerRead, window: Window, limit: Limit = 100, offset: Offset = 0):
-    return response(reader.scoped(FILES_PERIOD, **window, row_limit=limit, offset=offset), reader.elapsed)
+def list_files(
+    reader: PartnerRead, window: Window, limit: Limit = 100, offset: Offset = 0,
+    order: Literal["oldest", "newest"] = "oldest",
+):
+    return response(reader.scoped(FILES_PERIOD + FILE_ORDERS[order] + PAGINATION,
+                                  **window, row_limit=limit, offset=offset), reader.elapsed)
 
 
 @router.get("/files/{file_id}")

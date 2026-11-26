@@ -31,36 +31,35 @@ function runDuration(run: Run) {
 
 const runPath = (id: string) => "airflow/runs/" + encodeURIComponent(id);
 
-export function AirflowPanel({ read, trigger, links, demo }: {
-  read: boolean; trigger: boolean; links: Session["links"]; demo: boolean;
+export function AirflowPanel({ active, read, links, demo, confirm, onConfirmChange }: {
+  active: boolean; read: boolean; links: Session["links"]; demo: boolean;
+  confirm: boolean; onConfirmChange: (open: boolean) => void;
 }) {
-  const [selected, setSelected] = useState<string>();
+  const [selection, setSelection] = useState<string | null>();
   const [created, setCreated] = useState<Run>();
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [confirm, setConfirm] = useState(false);
   const [confirmation, setConfirmation] = useState<string>();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<Error>();
   const historyPath = "airflow/runs?limit=" + PAGE_SIZE + "&offset=" + offset;
-  const history = useEndpoint<{ runs: Run[]; total: number }>(historyPath, { enabled: read, pollMs: 6000, revision });
-
-  function requestConfirmation() {
-    setConfirmation((current) => current ?? crypto.randomUUID());
-    setConfirm(true);
-  }
+  const history = useEndpoint<{ runs: Run[]; total: number }>(historyPath, { enabled: active && read, pollMs: 6000, revision });
+  const selected = selection === undefined ? history.value?.runs[0]?.id : selection;
 
   async function start() {
-    if (running || !confirmation) return;
+    if (running) return;
+    const confirmationId = confirmation ?? crypto.randomUUID();
+    setConfirmation(confirmationId);
     setRunning(true);
     setError(undefined);
     try {
-      const run = await requestJson<Run>("airflow/runs", postJson({ confirmationId: confirmation }));
+      const run = await requestJson<Run>("airflow/runs", postJson({ confirmationId }));
       setConfirmation(undefined);
       setCreated(run);
-      setSelected(run.id);
+      setSelection(run.id);
+      setOffset(0);
       setRevision((value) => value + 1);
-      setConfirm(false);
+      onConfirmChange(false);
     } catch (error) {
       setError(error instanceof Error ? error : new Error("Очередь не запущена."));
     } finally {
@@ -68,7 +67,7 @@ export function AirflowPanel({ read, trigger, links, demo }: {
     }
   }
 
-  return <div className="workspace-grid">
+  return <div className="workspace-grid" hidden={!active}>
     <section className="surface">
       <div className="surface-head">
         <div><h2>Запуски Airflow</h2><code className="context-code">partner_charges</code></div>
@@ -89,25 +88,23 @@ export function AirflowPanel({ read, trigger, links, demo }: {
               </a>
             </>}
           </>}
-          {trigger && <button type="button" className="button primary" onClick={requestConfirmation}>
-            <Icon name="run" />Запустить обработку сейчас
-          </button>}
         </div>
       </div>
       {links && <p className="hint">{demo
         ? <>Пароль для входа в Airflow хранится в <code>.local/secrets/airflow-passwords.json</code>.</>
         : "Логин и пароль для Airflow выдаёт администратор установки."}</p>}
       {created && <Notice tone="success"><strong>Запуск создан</strong> <code>{created.id}</code>
-        <button className="button secondary small" type="button" onClick={() => setSelected(created.id)}>Открыть статус</button>
+        <button className="button secondary small" type="button" onClick={() => setSelection(created.id)}>Открыть статус</button>
       </Notice>}
       {read && <div>
         {history.loading && <Notice>Загружаем историю запусков…</Notice>}
         <ErrorNotice error={history.error} onRetry={() => setRevision((value) => value + 1)} />
         {history.value && <>
-          <Table label="История запусков Airflow" rows={history.value.runs} rowKey={(row) => row.id} empty="Запусков пока нет."
+          <Table label="История запусков Airflow" rows={history.value.runs} rowKey={(row) => row.id}
+            selectedKey={selected ?? undefined} empty="Запусков пока нет."
             columns={[
               { label: "ID запуска", cell: (row) => (
-                <button type="button" className="text-button id" onClick={() => setSelected(row.id)}>
+                <button type="button" className="text-button id" aria-pressed={selected === row.id} onClick={() => setSelection(row.id)}>
                   <code>{row.id}</code><Icon name="chevron" />
                 </button>
               ) },
@@ -116,17 +113,19 @@ export function AirflowPanel({ read, trigger, links, demo }: {
               { label: "Длительность", cell: (row) => durationLabel(runDuration(row)) },
               { label: "Тип", cell: (row) => row.runType === "manual" ? "Ручной" : row.runType === "scheduled" ? "По расписанию" : row.runType },
             ]} />
-          <Pager size={PAGE_SIZE} offset={offset} count={history.value.runs.length} onChange={setOffset} />
+          <Pager size={PAGE_SIZE} offset={offset} count={history.value.runs.length} onChange={(next) => {
+            setOffset(next); setSelection(undefined);
+          }} />
         </>}
       </div>}
     </section>
-    {selected && <RunDetail key={selected} id={selected} read={read}
-      created={selected === created?.id ? created : undefined} onClose={() => setSelected(undefined)} />}
-    <Modal open={confirm} title="Запустить обработку очереди?" onClose={() => setConfirm(false)}>
+    {active && selected && <RunDetail key={selected} id={selected} read={read}
+      created={selected === created?.id ? created : undefined} onClose={() => setSelection(null)} />}
+    <Modal open={confirm} title="Запустить обработку очереди?" onClose={() => onConfirmChange(false)}>
       <p>Airflow создаст запуск <code>partner_charges</code> в режиме <code>resume</code>.</p>
       <ErrorNotice error={error} />
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => setConfirm(false)}>Отмена</button>
+        <button type="button" className="button secondary" onClick={() => onConfirmChange(false)}>Отмена</button>
         <button type="button" className="button primary" disabled={running} onClick={() => void start()}>
           <Icon name="run" />{running ? "Запускаем…" : "Подтвердить запуск"}
         </button>

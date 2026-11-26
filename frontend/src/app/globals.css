@@ -157,6 +157,7 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .context-code, .file-id { display: block; margin-block-start: .25rem; color: var(--muted); }
 .detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-block-end: 1rem; color: var(--muted); font-size: .87rem; }
 .actions, .dialog-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.etl-actions { justify-content: flex-end; }
 .hint { color: var(--muted); font-size: .87rem; }
 .surface > .hint, form + .hint { margin-block: -.2rem .85rem; }
 
@@ -182,6 +183,7 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .button.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
 .button.secondary { border-color: var(--border-strong); }
 .button.secondary:hover:not(:disabled) { border-color: #678b8d; background: var(--canvas); }
+.button.secondary[aria-pressed="true"] { background: var(--blue-wash); border-color: var(--blue); }
 .button.top-button { background: var(--nav-soft); color: white; border-color: #496269; }
 .button.top-button:hover { background: #345056; }
 .button:disabled, .text-button:disabled { opacity: .58; }
@@ -282,6 +284,7 @@ th, td { padding: .65rem .7rem; text-align: start; vertical-align: middle; }
 th { background: var(--canvas); color: var(--muted); font-size: .76rem; white-space: nowrap; }
 td { border-block-start: 1px solid var(--border); }
 tbody tr:hover { background: #f7faf9; }
+tbody tr[data-selected="true"] { background: var(--blue-wash); }
 td.numeric, th.numeric { text-align: end; font-variant-numeric: tabular-nums; }
 td .id { min-width: 7rem; max-width: 18rem; }
 .pager { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-block-start: .7rem; }
