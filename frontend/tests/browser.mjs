@@ -23,9 +23,12 @@ try {
   await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
   assert.equal(await page.getByRole("tab").count(), 1);
   await page.getByRole("heading", { name: "Вход в админ-панель" }).waitFor();
-  await page.getByText("Для автоматического заполнения полей учетных записей нажмите кнопку Войти. " +
+  const warningText = "Для автоматического заполнения полей учетных записей нажмите кнопку 'Войти'. " +
     "Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, " +
-    "демонстрационные учетные записи должны быть полностью удалены из системы.", { exact: true }).waitFor();
+    "демонстрационные учетные записи должны быть полностью удалены из системы.";
+  const demoWarning = page.locator(".notice-warning").filter({ hasText: warningText });
+  await demoWarning.waitFor();
+  assert.equal((await demoWarning.innerText()).replace(/\s+/g, " ").trim(), warningText);
 
   const demo = await page.request.get(bff + "demo");
   assert.equal(demo.status(), 200);

@@ -173,9 +173,9 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
   return <section className="surface">
     <div className="surface-head"><h2>Вход в админ-панель</h2></div>
     {specialist && <p className="hint">Специалист А1 использует эту же учётную запись в Airflow и для чтения данных Oracle.</p>}
-    <p className="hint">Для автоматического заполнения полей учетных записей нажмите кнопку Войти.
+    <Notice tone="warning">Для автоматического заполнения полей учетных записей нажмите кнопку &apos;Войти&apos;.
       Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей,
-      демонстрационные учетные записи должны быть полностью удалены из системы.</p>
+      демонстрационные учетные записи должны быть полностью удалены из системы.</Notice>
     <Table label="Вход в админ-панель" rows={rows} rowKey={(row) => row.login}
       empty="Данные для входа недоступны." columns={[
         { label: "Роль", cell: (row) => row.description },
