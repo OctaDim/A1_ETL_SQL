@@ -187,7 +187,7 @@ export function ReportBrowser({ active }: { active: boolean }) {
 
   return <div className="workspace-grid" hidden={!active}>
     <section className="surface">
-      <div className="surface-head"><h2>Отчёты партнёров</h2><div className="actions">
+      <div className="surface-head"><h2>Отчёты по файлам партнёров</h2><div className="actions">
         <Timing milliseconds={report.value?.db_elapsed_ms} />
         <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
           <Icon name="refresh" />Обновить
@@ -227,7 +227,7 @@ export function ReportBrowser({ active }: { active: boolean }) {
         </>}
       </>}
     </section>
-    {active && partnerId && selected && <FileDetail key={partnerId + ":" + selected} id={selected} partnerId={partnerId}
+    {active && partnerId && selected && <FileDetail key={partnerId + ":" + selected} id={selected} partnerId={partnerId} focusHeading={false}
       onClose={() => setSelection(null)} />}
   </div>;
 }

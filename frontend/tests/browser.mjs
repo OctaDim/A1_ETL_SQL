@@ -140,6 +140,8 @@ try {
   assert.equal((await files()).filter(({ filename }) => /^demo-partner-333-\d{2}\.csv$/.test(filename)).length, 10);
   const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
   assert.equal(forbidden.status(), 403);
+  assert.equal((await page.request.get(bff + "airflow/schedule")).status(), 403);
+  assert.equal((await page.request.patch(bff + "airflow/schedule", { headers, data: { time: "12:00" } })).status(), 403);
   await login("operator-a1");
   const partners = await page.request.get(bff + "partners");
   assert.deepEqual(new Set((await partners.json()).partners), new Set(["local-demo", "local-demo-b"]));
@@ -152,18 +154,42 @@ try {
   const session = await (await page.request.get(bff + "session")).json();
 
   stage = "последний отчёт партнёра выбран по умолчанию";
+  const tabIds = await page.getByRole("navigation", { name: "Основная навигация" }).getByRole("tab")
+    .evaluateAll((tabs) => tabs.map((tab) => tab.id));
+  assert.deepEqual(tabIds, ["tab-demo", "tab-etl", "tab-catalog"]);
   const sections = page.getByRole("group", { name: "Разделы ETL" });
-  const reportsButton = sections.getByRole("button", { name: "Отчёты партнёров", pressed: true });
+  const reportsButton = sections.getByRole("button", { name: "Отчёты по файлам партнёров", pressed: true });
   await reportsButton.waitFor();
   const latest = (await files({ order: "newest", limit: "1" }, "local-demo"))[0];
   const firstFile = page.getByRole("table", { name: "Файлы" }).locator('tbody tr[data-selected="true"]');
   const report = page.getByRole("region", { name: "Отчёт по файлу" });
   await firstFile.getByRole("button", { name: latest.filename, exact: true, pressed: true }).waitFor();
   await report.getByText(latest.file_id, { exact: true }).waitFor();
-  await sections.getByRole("button", { name: "Запуски Airflow" }).click();
+  await page.locator("#panel-etl .timing").filter({ hasText: /^ORACLE DB <v\.19c> \d+(?:\.\d+)? мс$/ }).first().waitFor();
+  const fileViewport = page.getByRole("region", { name: "Файлы", exact: true });
+  const fileWindow = await fileViewport.evaluate((element) => {
+    const rows = element.querySelectorAll("tbody tr");
+    const bottom = element.getBoundingClientRect().top + element.clientTop + element.clientHeight;
+    return { total: rows.length, visible: [...rows].filter((row) => row.getBoundingClientRect().top < bottom).length,
+      scrolls: element.scrollHeight > element.clientHeight };
+  });
+  assert.ok(fileWindow.total > 7 && fileWindow.scrolls);
+  assert.equal(fileWindow.visible, 7);
+  const scrollResult = await fileViewport.evaluate((element) => {
+    const heading = element.querySelector("th");
+    const before = heading.getBoundingClientRect().top;
+    element.scrollTop = element.scrollHeight;
+    const result = { moved: element.scrollTop > 0, sameHeader: Math.abs(heading.getBoundingClientRect().top - before) < 2 };
+    element.scrollTop = 0;
+    return result;
+  });
+  assert.deepEqual(scrollResult, { moved: true, sameHeader: true });
+  const airflowsButton = sections.getByRole("button", { name: "Отчёты по запускам Airflow" });
+  await airflowsButton.click();
+  await fileViewport.waitFor({ state: "hidden" });
 
   stage = "ссылки Swagger и ReDoc рядом с Airflow";
-  const airflowPanel = page.getByRole("heading", { name: "Запуски Airflow" }).locator("../..");
+  const airflowPanel = page.getByRole("region", { name: "Запуски Airflow", exact: true });
   for (const [name, address, path, title] of [
     ["Открыть Swagger", session.links.apiDocs.swagger, "/docs", "Swagger UI"],
     ["Открыть ReDoc", session.links.apiDocs.redoc, "/redoc", "ReDoc"],
@@ -185,8 +211,25 @@ try {
   assert.equal(airflowUiToken.status(), 201);
   await airflowUiToken.dispose();
 
+  stage = "настройка расписания Airflow";
+  const schedulePath = bff + "airflow/schedule";
+  const selectedTime = (await (await page.request.get(schedulePath)).json()).time;
+  assert.match(selectedTime, /^\d{2}:\d{2}$/);
+  assert.equal((await page.request.patch(schedulePath, { headers, data: { time: "25:00" } })).status(), 400);
+  const scheduleTitle = "Назначить время автоматической обработки";
+  await airflowPanel.getByRole("button", { name: scheduleTitle }).click();
+  const scheduleDialog = page.getByRole("dialog", { name: scheduleTitle });
+  const time = scheduleDialog.locator('input[type="time"]:enabled');
+  await time.waitFor();
+  assert.equal(await time.inputValue(), selectedTime);
+  const savedTime = page.waitForResponse((response) =>
+    response.request().method() === "PATCH" && response.url().endsWith(schedulePath));
+  await scheduleDialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+  assert.equal((await savedTime).status(), 200);
+  assert.equal((await (await page.request.get(schedulePath)).json()).time, selectedTime);
+
   stage = "подтверждение, запуск и состояние очереди";
-  await sections.getByRole("button", { name: "Запустить обработку сейчас" }).click();
+  await airflowPanel.getByRole("button", { name: "Запустить обработку файлов сейчас" }).click();
   const started = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/api/bff/airflow/runs"));
   await page.getByRole("button", { name: "Подтвердить запуск" }).click();
@@ -212,9 +255,13 @@ try {
 
   stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";
   await login("operator-a1");
-  await sections.getByRole("button", { name: "Запуски Airflow" }).click();
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  await airflowsButton.click();
   const selectedRun = page.getByRole("table", { name: "История запусков Airflow" }).locator('tbody tr[data-selected="true"]');
   await selectedRun.getByRole("button", { name: runId, exact: true, pressed: true }).waitFor();
+  await page.getByRole("region", { name: "Сведения о запуске" }).getByText(runId, { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.scrollY), scrollBefore);
+  assert.ok(await airflowsButton.evaluate((button) => document.activeElement === button));
   await page.getByRole("button", { name: "process_files", exact: true }).click();
   const tries = await page.request.get(runPath + "/tasks/process_files/tries");
   assert.equal(tries.status(), 200);

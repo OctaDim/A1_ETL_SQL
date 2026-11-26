@@ -6,6 +6,9 @@ import { HttpError, record } from "./http.ts";
 
 const dag = "/api/v2/dags/partner_charges";
 const runRoute = `${dag}/dagRuns`;
+const variablesRoute = "/api/v2/variables";
+const timeKey = "partner_charges_processing_time";
+const dailyTime = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 const runPattern = /^[A-Za-z0-9_.:+~-]{1,250}$/;
 const taskPattern = /^[A-Za-z0-9_.-]{1,250}$/;
 const noncePattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -82,9 +85,10 @@ async function accessToken(use: Use): Promise<string> {
   return data.access_token;
 }
 
-async function api(path: string, use: Use = "read", body?: unknown): Promise<unknown> {
+async function api(path: string, use: Use = "read", body?: unknown,
+  method = body === undefined ? "GET" : "POST"): Promise<unknown> {
   const send = async () => upstream(path, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${await accessToken(use)}`,
@@ -171,6 +175,30 @@ export async function listRuns(query: URLSearchParams) {
   const data = resultObject(await api(`${runRoute}?limit=${limit}&offset=${offset}&order_by=-run_after`));
   const runs = list(data.dag_runs).map(run);
   return { runs, total: typeof data.total_entries === "number" ? data.total_entries : runs.length };
+}
+
+export async function processingTime() {
+  try {
+    const { value } = resultObject(await api(`${variablesRoute}/${timeKey}`, "trigger"));
+    if (typeof value !== "string" || value.length !== 5 || !dailyTime.test(value)) {
+      throw new HttpError(502, "В Airflow сохранено некорректное время обработки.");
+    }
+    return { time: value };
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return { time: "03:00" };
+    throw error;
+  }
+}
+
+export async function saveProcessingTime(time: unknown) {
+  if (typeof time !== "string" || time.length !== 5 || !dailyTime.test(time)) {
+    throw new HttpError(400, "Укажите время в формате ЧЧ:ММ.");
+  }
+  const { create } = resultObject(await api(variablesRoute, "trigger", {
+    actions: [{ action: "create", action_on_existence: "overwrite", entities: [{ key: timeKey, value: time }] }],
+  }, "PATCH"));
+  if (!record(create) || !list(create.success).includes(timeKey) || list(create.errors).length) throw unavailable();
+  return { time };
 }
 
 export function manualRunId(login: string, confirmationId: string): string {

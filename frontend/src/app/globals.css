@@ -134,6 +134,7 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .tab-panel { min-width: 0; }
 .page-title { margin-block-end: 1.4rem; }
 .page-title p { margin-block-start: .5rem; color: var(--muted); }
+.etl-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1.1rem; }
 
 .surface {
@@ -157,7 +158,8 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .context-code, .file-id { display: block; margin-block-start: .25rem; color: var(--muted); }
 .detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-block-end: 1rem; color: var(--muted); font-size: .87rem; }
 .actions, .dialog-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
-.etl-actions { justify-content: flex-end; }
+.etl-actions { justify-content: flex-end; margin-inline-start: auto; padding: .4rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.processing-actions { margin-block: .8rem 1rem; }
 .hint { color: var(--muted); font-size: .87rem; }
 .surface > .hint, form + .hint { margin-block: -.2rem .85rem; }
 
@@ -278,10 +280,11 @@ input::file-selector-button {
 .status-red { background: var(--red-wash); color: var(--red); }
 .status-slate { background: #edf1f2; color: #40565e; }
 
-.table-scroll { overflow-x: auto; width: 100%; border: 1px solid var(--border); border-radius: .38rem; }
+.table-scroll { overflow: auto; width: 100%; max-block-size: var(--table-window-height, none); border: 1px solid var(--border); border-radius: .38rem; }
 table { width: 100%; border-collapse: collapse; font-size: .88rem; }
 th, td { padding: .65rem .7rem; text-align: start; vertical-align: middle; }
 th { background: var(--canvas); color: var(--muted); font-size: .76rem; white-space: nowrap; }
+.table-scroll thead th { position: sticky; inset-block-start: 0; z-index: 1; }
 td { border-block-start: 1px solid var(--border); }
 tbody tr:hover { background: #f7faf9; }
 tbody tr[data-selected="true"] { background: var(--blue-wash); }

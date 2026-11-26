@@ -132,8 +132,8 @@ function FileReport({ id, attemptId, partnerId, revision }: {
   </div>;
 }
 
-export function FileDetail({ id, partnerId, received, onClose }: {
-  id: string; partnerId?: string; received?: boolean; onClose: () => void;
+export function FileDetail({ id, partnerId, received, onClose, focusHeading }: {
+  id: string; partnerId?: string; received?: boolean; onClose: () => void; focusHeading?: boolean;
 }) {
   const [revision, setRevision] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -147,7 +147,8 @@ export function FileDetail({ id, partnerId, received, onClose }: {
 
   return <section className="surface file-detail" aria-label="Отчёт по файлу">
     <div className="surface-head detail-head">
-      <div><DetailHeading>{value?.filename ?? "Отчёт по файлу"}</DetailHeading><code className="file-id">{id}</code></div>
+      <div><DetailHeading focusOnMount={focusHeading}>{value?.filename ?? "Отчёт по файлу"}</DetailHeading>
+        <code className="file-id">{id}</code></div>
       <div className="actions">
         <button type="button" className="button secondary small" onClick={retry}>Обновить статус</button>
         <button type="button" className="button secondary small" onClick={onClose}>Закрыть</button>

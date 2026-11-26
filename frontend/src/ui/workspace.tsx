@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { AirflowPanel } from "./airflow";
 import { Catalog } from "./catalog";
 import { can, postJson, requestJson, type DemoAccount, type Session, type User } from "./client";
-import { ErrorNotice, Icon, Modal, Notice, Table, Tabs } from "./components";
+import { ErrorNotice, Modal, Notice, Table, Tabs } from "./components";
 import { Partners, ReportBrowser } from "./partners";
 import { useEndpoint } from "./query";
 
@@ -37,10 +37,10 @@ export function Workspace() {
   const [logoutError, setLogoutError] = useState<Error>();
 
   const tabs: { id: Tab; label: string; icon: "files" | "pipeline" | "api" | "key" }[] = [];
+  if (isDemo) tabs.push({ id: "demo", label: "Тестовые учётные данные", icon: "key" });
   if (can(user, "partner.upload") || can(user, "partner.read")) tabs.push({ id: "partners", label: "Партнёры", icon: "files" });
   if (reportPermission || readAirflow || triggerAirflow) tabs.push({ id: "etl", label: "ETL", icon: "pipeline" });
   tabs.push({ id: "catalog", label: "API", icon: "api" });
-  if (isDemo) tabs.push({ id: "demo", label: "Тестовые учётные данные", icon: "key" });
   const active = tab && tabs.some(({ id }) => id === tab) ? tab : defaultTab(user);
   const { title, description } = sections[active];
 
@@ -79,7 +79,7 @@ export function Workspace() {
     <main id="workspace" className="container workspace">
       <section id={"panel-" + active} role="tabpanel" aria-labelledby={"tab-" + active} tabIndex={0}
         className="tab-panel">
-        <div className="page-title"><h1>{title}</h1><p>{description}</p></div>
+        {active !== "etl" && <div className="page-title"><h1>{title}</h1><p>{description}</p></div>}
         <ErrorNotice error={session.error} onRetry={() => setRevision((value) => value + 1)} />
         <ErrorNotice error={logoutError} />
         {session.loading && <Notice>Проверяем сессию…</Notice>}
@@ -107,22 +107,23 @@ function EtlWorkspace({ reports, readAirflow, triggerAirflow, links, demo }: {
 }) {
   const airflow = readAirflow || triggerAirflow;
   const [section, setSection] = useState<"reports" | "airflow">(reports ? "reports" : "airflow");
-  const [confirm, setConfirm] = useState(false);
 
-  return <div className="workspace-grid">
-    <div className="actions etl-actions" role="group" aria-label="Разделы ETL">
-      {reports && <button type="button" className="button secondary" aria-pressed={section === "reports"}
-        onClick={() => setSection("reports")}>Отчёты партнёров</button>}
-      {airflow && <button type="button" className="button secondary" aria-pressed={section === "airflow"}
-        onClick={() => setSection("airflow")}>Запуски Airflow</button>}
-      {triggerAirflow && <button type="button" className="button primary" onClick={() => {
-        setSection("airflow"); setConfirm(true);
-      }}><Icon name="run" />Запустить обработку сейчас</button>}
+  return <>
+    <div className="page-title etl-heading">
+      <div><h1>{sections.etl.title}</h1><p>{sections.etl.description}</p></div>
+      <div className="actions etl-actions" role="group" aria-label="Разделы ETL">
+        {reports && <button type="button" className="button secondary" aria-pressed={section === "reports"}
+          onClick={() => setSection("reports")}>Отчёты по файлам партнёров</button>}
+        {airflow && <button type="button" className="button secondary" aria-pressed={section === "airflow"}
+          onClick={() => setSection("airflow")}>Отчёты по запускам Airflow</button>}
+      </div>
     </div>
-    {reports && <ReportBrowser active={section === "reports"} />}
-    {airflow && <AirflowPanel active={section === "airflow"} read={readAirflow}
-      links={links} demo={demo} confirm={confirm} onConfirmChange={setConfirm} />}
-  </div>;
+    <div className="workspace-grid">
+      {reports && <ReportBrowser active={section === "reports"} />}
+      {airflow && <AirflowPanel active={section === "airflow"} read={readAirflow} trigger={triggerAirflow}
+        links={links} demo={demo} />}
+    </div>
+  </>;
 }
 
 function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {

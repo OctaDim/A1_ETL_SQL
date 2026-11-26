@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { formatTime } from "./calendar";
+import { useState, type FormEvent } from "react";
+import { formatTime, TIME_ZONE } from "./calendar";
 import { postJson, requestJson, type Session } from "./client";
-import { DetailHeading, ErrorNotice, Icon, Modal, Notice, Pager, Status, Table } from "./components";
+import { ErrorNotice, Icon, Modal, Notice, Pager, Status, Table } from "./components";
 import { PAGE_SIZE } from "./file-detail";
 import { useEndpoint } from "./query";
 
@@ -31,14 +31,14 @@ function runDuration(run: Run) {
 
 const runPath = (id: string) => "airflow/runs/" + encodeURIComponent(id);
 
-export function AirflowPanel({ active, read, links, demo, confirm, onConfirmChange }: {
-  active: boolean; read: boolean; links: Session["links"]; demo: boolean;
-  confirm: boolean; onConfirmChange: (open: boolean) => void;
+export function AirflowPanel({ active, read, trigger, links, demo }: {
+  active: boolean; read: boolean; trigger: boolean; links: Session["links"]; demo: boolean;
 }) {
   const [selection, setSelection] = useState<string | null>();
   const [created, setCreated] = useState<Run>();
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
+  const [confirm, setConfirm] = useState(false);
   const [confirmation, setConfirmation] = useState<string>();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<Error>();
@@ -59,7 +59,7 @@ export function AirflowPanel({ active, read, links, demo, confirm, onConfirmChan
       setSelection(run.id);
       setOffset(0);
       setRevision((value) => value + 1);
-      onConfirmChange(false);
+      setConfirm(false);
     } catch (error) {
       setError(error instanceof Error ? error : new Error("Очередь не запущена."));
     } finally {
@@ -68,9 +68,9 @@ export function AirflowPanel({ active, read, links, demo, confirm, onConfirmChan
   }
 
   return <div className="workspace-grid" hidden={!active}>
-    <section className="surface">
+    <section className="surface" aria-labelledby="airflow-runs-heading">
       <div className="surface-head">
-        <div><h2>Запуски Airflow</h2><code className="context-code">partner_charges</code></div>
+        <div><h2 id="airflow-runs-heading">Запуски Airflow</h2><code className="context-code">partner_charges</code></div>
         <div className="actions">
           {links && <>
             <a className="button secondary small" href={links.airflow} target="_blank" rel="noreferrer">
@@ -93,6 +93,7 @@ export function AirflowPanel({ active, read, links, demo, confirm, onConfirmChan
       {links && <p className="hint">{demo
         ? <>Пароль для входа в Airflow хранится в <code>.local/secrets/airflow-passwords.json</code>.</>
         : "Логин и пароль для Airflow выдаёт администратор установки."}</p>}
+      {trigger && <ProcessingActions onStart={() => setConfirm(true)} />}
       {created && <Notice tone="success"><strong>Запуск создан</strong> <code>{created.id}</code>
         <button className="button secondary small" type="button" onClick={() => setSelection(created.id)}>Открыть статус</button>
       </Notice>}
@@ -121,15 +122,76 @@ export function AirflowPanel({ active, read, links, demo, confirm, onConfirmChan
     </section>
     {active && selected && <RunDetail key={selected} id={selected} read={read}
       created={selected === created?.id ? created : undefined} onClose={() => setSelection(null)} />}
-    <Modal open={confirm} title="Запустить обработку очереди?" onClose={() => onConfirmChange(false)}>
+    <Modal open={confirm} title="Запустить обработку очереди?" onClose={() => setConfirm(false)}>
       <p>Airflow создаст запуск <code>partner_charges</code> в режиме <code>resume</code>.</p>
       <ErrorNotice error={error} />
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => onConfirmChange(false)}>Отмена</button>
+        <button type="button" className="button secondary" onClick={() => setConfirm(false)}>Отмена</button>
         <button type="button" className="button primary" disabled={running} onClick={() => void start()}>
           <Icon name="run" />{running ? "Запускаем…" : "Подтвердить запуск"}
         </button>
       </div>
+    </Modal>
+  </div>;
+}
+
+function ProcessingActions({ onStart }: { onStart: () => void }) {
+  const path = "airflow/schedule";
+  const title = "Назначить время автоматической обработки";
+  const [open, setOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [draft, setDraft] = useState<string>();
+  const [saved, setSaved] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<Error>();
+  const schedule = useEndpoint<{ time: string }>(path, { enabled: open, revision });
+  const time = draft ?? schedule.value?.time ?? "";
+
+  function edit() {
+    setDraft(undefined);
+    setError(undefined);
+    setRevision((value) => value + 1);
+    setOpen(true);
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError(undefined);
+    try {
+      const result = await requestJson<{ time: string }>(path, { ...postJson({ time }), method: "PATCH" });
+      setSaved(result.time);
+      setOpen(false);
+    } catch (error) {
+      setError(error instanceof Error ? error : new Error("Время обработки не сохранено."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <div className="processing-actions">
+    <div className="actions">
+      <button type="button" className="button primary" onClick={onStart}>
+        <Icon name="run" />Запустить обработку файлов сейчас
+      </button>
+      <button type="button" className="button secondary" onClick={edit}>{title}</button>
+    </div>
+    {saved && <Notice tone="success">Сохранено {saved} ({TIME_ZONE}). Airflow применит время при обновлении DAG.</Notice>}
+    <Modal open={open} title={title} onClose={() => { if (!saving) setOpen(false); }}>
+      <form className="dialog-form" onSubmit={(event) => void save(event)}>
+        <p>Обработка запускается ежедневно по времени {TIME_ZONE}.</p>
+        {schedule.loading && <Notice>Загружаем расписание…</Notice>}
+        <ErrorNotice error={schedule.error} />
+        <label>Время<input type="time" required value={time} disabled={schedule.loading || saving}
+          onChange={(event) => setDraft(event.target.value)} /></label>
+        <ErrorNotice error={error} />
+        <div className="dialog-actions">
+          <button type="button" className="button secondary" disabled={saving} onClick={() => setOpen(false)}>Отмена</button>
+          <button type="submit" className="button primary" disabled={!time || saving || schedule.loading}>
+            {saving ? "Сохраняем…" : "Сохранить"}
+          </button>
+        </div>
+      </form>
     </Modal>
   </div>;
 }
@@ -141,7 +203,7 @@ function RunDetail({ id, read, created, onClose }: { id: string; read: boolean; 
   const current = run.value ?? created;
   return <section className="surface" aria-label="Сведения о запуске">
     <div className="surface-head detail-head">
-      <div><DetailHeading>Сведения о запуске</DetailHeading><code className="file-id">{id}</code></div>
+      <div><h2>Сведения о запуске</h2><code className="file-id">{id}</code></div>
       <button type="button" className="button small secondary" onClick={onClose}>Закрыть</button>
     </div>
     {run.loading && !current && <Notice>Получаем статус запуска…</Notice>}

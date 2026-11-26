@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pendulum
 from airflow.exceptions import AirflowFailException
-from airflow.sdk import Param, dag, get_current_context, task
+from airflow.sdk import Param, Variable, dag, get_current_context, task
+
+from orchestration.airflow.schedule import DEFAULT_PROCESSING_TIME, PROCESSING_TIME_KEY, daily_cron
 
 PROJECT = Path(__file__).resolve().parents[3]
 
@@ -15,7 +17,7 @@ PROJECT = Path(__file__).resolve().parents[3]
 @dag(
     dag_id="partner_charges",
     start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Minsk"),
-    schedule="0 3 * * *",
+    schedule=daily_cron(Variable.get(PROCESSING_TIME_KEY, default=DEFAULT_PROCESSING_TIME)),
     catchup=False,
     max_active_runs=1,
     params={

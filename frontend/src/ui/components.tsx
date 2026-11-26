@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { type DateRange, TIME_ZONE } from "./calendar";
 
 type IconName = "files" | "pipeline" | "api" | "key" | "upload" | "run" | "out" | "chevron" | "refresh" | "arrow";
@@ -75,11 +75,12 @@ export function Notice({ children, tone = "neutral" }: {
 export function Timing({ milliseconds }: { milliseconds?: number | null }) {
   if (milliseconds === undefined) return null;
   return <span className="timing">
-    {milliseconds === null ? "Замер Oracle отсутствует" : <>Oracle <strong>{milliseconds}</strong> мс</>}
+    {milliseconds === null ? "Замер Oracle отсутствует" : <>ORACLE <strong>{"DB <v.19c>"} {milliseconds}</strong> мс</>}
   </span>;
 }
 
 export type Column<Row> = { label: string; cell: (row: Row) => ReactNode; numeric?: boolean };
+const VISIBLE_TABLE_ROWS = 7;
 
 export function Table<Row>({ rows, columns, rowKey, label, selectedKey, empty = "Записей за выбранный период нет." }: {
   rows: Row[];
@@ -89,9 +90,35 @@ export function Table<Row>({ rows, columns, rowKey, label, selectedKey, empty = 
   selectedKey?: string | number;
   empty?: string;
 }) {
+  const scrollPort = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+
+  useLayoutEffect(() => {
+    const viewport = scrollPort.current;
+    const table = tableRef.current;
+    if (!viewport || !table) return;
+    if (rows.length <= VISIBLE_TABLE_ROWS) {
+      viewport.style.removeProperty("--table-window-height");
+      return;
+    }
+    const visibleRows = Array.from(table.tBodies[0].rows).slice(0, VISIBLE_TABLE_ROWS);
+    const lastVisibleRow = visibleRows[VISIBLE_TABLE_ROWS - 1];
+    const measure = () => {
+      const content = lastVisibleRow.getBoundingClientRect().bottom - table.getBoundingClientRect().top;
+      if (!content) return;
+      const chrome = viewport.offsetHeight - viewport.clientHeight;
+      viewport.style.setProperty("--table-window-height", `${Math.floor(content + chrome)}px`);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(table);
+    for (const row of visibleRows) observer.observe(row);
+    measure();
+    return () => observer.disconnect();
+  }, [rows]);
+
   if (rows.length === 0) return <Notice>{empty}</Notice>;
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
-    <table>
+  return <div ref={scrollPort} className="table-scroll" tabIndex={0} role="region" aria-label={label}>
+    <table ref={tableRef}>
       <caption className="sr-only">{label}</caption>
       <thead><tr>{columns.map(({ label, numeric }) => (
         <th key={label} scope="col" className={numeric ? "numeric" : undefined}>{label}</th>
@@ -161,7 +188,10 @@ export function Modal({ open, title, onClose, children }: {
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  return <dialog ref={ref} aria-labelledby={titleId} onCancel={onClose}>
+  return <dialog ref={ref} aria-labelledby={titleId} onCancel={(event) => {
+    event.preventDefault();
+    onClose();
+  }}>
     <h2 id={titleId}>{title}</h2>
     {open && children}
   </dialog>;
@@ -176,14 +206,17 @@ export function ErrorNotice({ error, onRetry }: { error?: Error; onRetry?: () =>
 }
 
 
-export function DetailHeading({ children }: { children: ReactNode }) {
+export function DetailHeading({ children, focusOnMount = true }: { children: ReactNode; focusOnMount?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    if (!focusOnMount) return;
     const previous = document.activeElement;
     heading.current?.focus();
     return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      if (document.activeElement === document.body && previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
     };
-  }, []);
+  }, [focusOnMount]);
   return <h2 ref={heading} tabIndex={-1}>{children}</h2>;
 }

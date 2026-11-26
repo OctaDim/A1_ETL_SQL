@@ -5,9 +5,16 @@ from pathlib import Path
 from airflow.api_fastapi.auth.managers.simple.simple_auth_manager import SimpleAuthManager
 
 from scripts.local_stack.config import AIRFLOW_USERS, read_json, valid_value
+from .schedule import PROCESSING_TIME_KEY
 
 
 class LocalAuthManager(SimpleAuthManager):
+    def is_authorized_variable(self, *, method, user, details=None):
+        if (user.get_id() == "bff-trigger" and details and details.key == PROCESSING_TIME_KEY
+                and method in {"GET", "POST", "PUT"}):
+            return True
+        return super().is_authorized_variable(method=method, user=user, details=details)
+
     def init(self):
         # The standard init generates and displays passwords for missing users.
         path = Path(self.get_generated_password_file())
