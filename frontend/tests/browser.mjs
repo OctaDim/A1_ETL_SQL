@@ -23,12 +23,16 @@ try {
   await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
   assert.equal(await page.getByRole("tab").count(), 1);
   await page.getByRole("heading", { name: "Вход в админ-панель" }).waitFor();
+  const warningEmphasis = "Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, " +
+    "учетные демо-записи должны быть полностью удалены из системы.";
   const warningText = "Для быстрого заполнения полей учетных записей нажмите 'Войти' справа от роли. " +
-    "Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, " +
-    "учетные демо-записи должны быть полностью удалены из системы. Хэширование осуществляется.";
+    warningEmphasis + " Хэширование осуществляется.";
   const demoWarning = page.locator(".notice-warning").filter({ hasText: warningText });
   await demoWarning.waitFor();
   assert.equal((await demoWarning.innerText()).replace(/\s+/g, " ").trim(), warningText);
+  const emphasized = demoWarning.locator("strong");
+  assert.equal((await emphasized.innerText()).replace(/\s+/g, " ").trim(), warningEmphasis);
+  assert.ok(await emphasized.evaluate((element) => Number(getComputedStyle(element).fontWeight) >= 600));
 
   const demo = await page.request.get(bff + "demo");
   assert.equal(demo.status(), 200);
