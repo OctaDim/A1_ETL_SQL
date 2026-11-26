@@ -158,7 +158,9 @@ function ProcessingActions({ onStart }: { onStart: () => void }) {
       <button type="button" className="button primary" onClick={onStart}>
         <Icon name="run" />Запустить обработку файлов сейчас
       </button>
-      <button type="button" className="button secondary" onClick={edit}>{title}</button>
+      <button type="button" className="button secondary" onClick={edit}>
+        <Icon name="clock" />{title}
+      </button>
     </div>
     {saved && <Notice tone="success">Сохранено {saved} ({TIME_ZONE}). Airflow применит время при обновлении DAG.</Notice>}
     <Modal open={open} title={title} onClose={() => { if (!saving) setOpen(false); }}>

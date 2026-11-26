@@ -369,7 +369,9 @@ try {
   assert.match(selectedTime, /^\d{2}:\d{2}$/);
   assert.equal((await page.request.patch(schedulePath, { headers, data: { time: "25:00" } })).status(), 400);
   const scheduleTitle = "Назначить время автоматической обработки";
-  await airflowPanel.getByRole("button", { name: scheduleTitle }).click();
+  const scheduleButton = airflowPanel.getByRole("button", { name: scheduleTitle, exact: true });
+  assert.equal(await scheduleButton.locator(".icon[aria-hidden='true']").innerText(), "◷");
+  await scheduleButton.click();
   const scheduleDialog = page.getByRole("dialog", { name: scheduleTitle });
   const time = scheduleDialog.locator('input[type="time"]:enabled');
   await time.waitFor();
