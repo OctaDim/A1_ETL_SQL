@@ -173,7 +173,7 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
     <div className="surface-head"><h2>Вход в админ-панель</h2></div>
     {airflow.length > 0 && <p className="hint">Администратор и специалист используют свои учётные записи
       для входа в Airflow и чтения данных Oracle.</p>}
-    <Notice tone="warning">Для быстрого заполнения полей учетных записей нажмите кнопку &apos;Войти&apos;.
+    <Notice tone="warning">Для быстрого заполнения полей учетных записей нажмите &apos;Войти&apos; справа от роли.
       Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей,
       учетные демо-записи должны быть полностью удалены из системы. Хэширование осуществляется.</Notice>
     <Table label="Вход в админ-панель" rows={frontend} rowKey={(row) => row.login}

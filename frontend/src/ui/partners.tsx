@@ -55,7 +55,7 @@ function UploadForm({ onReceived, partnerId, uploadPartners, choosePartner }: {
 
 function fileColumns(onSelect: (id: string) => void, selected?: string | null): Column<FileRow>[] {
   return [
-    { label: "Файл", cell: (row) => <button type="button" className="text-button"
+    { label: "Файл", cell: (row) => <button type="button" className="text-button file-link"
       aria-pressed={selected === undefined ? undefined : selected === row.file_id} onClick={() => onSelect(row.file_id)}>
       {row.filename}<Icon name="chevron" />
     </button> },

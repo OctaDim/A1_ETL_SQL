@@ -23,7 +23,7 @@ try {
   await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
   assert.equal(await page.getByRole("tab").count(), 1);
   await page.getByRole("heading", { name: "Вход в админ-панель" }).waitFor();
-  const warningText = "Для быстрого заполнения полей учетных записей нажмите кнопку 'Войти'. " +
+  const warningText = "Для быстрого заполнения полей учетных записей нажмите 'Войти' справа от роли. " +
     "Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, " +
     "учетные демо-записи должны быть полностью удалены из системы. Хэширование осуществляется.";
   const demoWarning = page.locator(".notice-warning").filter({ hasText: warningText });
@@ -45,7 +45,7 @@ try {
   assert.deepEqual(await demoTable.getByRole("columnheader").allTextContents(), ["Роль", "Логин", "Действие"]);
   const demoText = await demoTable.innerText();
   assert.ok(Object.values(credentials).every((password) => !demoText.includes(password)));
-  assert.equal(await page.getByRole("tab").evaluate((tab) => getComputedStyle(tab).borderRightStyle), "solid");
+  assert.equal(await page.getByRole("tab").evaluate((tab) => getComputedStyle(tab, "::before").content), "none");
   const headers = { Origin: origin };
 
   async function login(name, fromDemo = false) {
@@ -107,13 +107,13 @@ try {
     assert.match(await page.locator(".operation-item").first().innerText(), /Сводка по CSV/);
     assert.equal(await page.getByText("Загрузить файл партнёра", { exact: true }).count(), Number(upload));
     for (const title of forbidden) assert.equal(await page.getByText(title, { exact: true }).count(), 0);
-    const foreground = await apiTab.evaluate((tab) => {
-      const { boxShadow, backgroundColor } = getComputedStyle(tab);
-      return { boxShadow, backgroundColor };
-    });
-    const other = await page.getByRole("tab", { name: demoTab }).evaluate((tab) => getComputedStyle(tab).backgroundColor);
-    assert.equal(foreground.boxShadow, "none");
-    assert.notEqual(foreground.backgroundColor, other);
+    const tabStyles = await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => {
+      const { borderTopWidth, borderBottomColor } = getComputedStyle(tab);
+      return { borderTopWidth, borderBottomColor, divider: getComputedStyle(tab, "::before").inlineSize };
+    }));
+    assert.ok(tabStyles.every(({ borderTopWidth }) => borderTopWidth === "0px"));
+    assert.ok(tabStyles.slice(1).every(({ divider }) => divider === "1px"));
+    assert.notEqual(tabStyles.at(-1).borderBottomColor, tabStyles[0].borderBottomColor);
     for (const [title, id] of healthChecks) {
       await page.locator(".operation-item").filter({ hasText: title }).click();
       const check = page.waitForResponse((response) => response.url().endsWith("/api/bff/app/" + id));
