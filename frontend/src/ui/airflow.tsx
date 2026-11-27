@@ -1,9 +1,10 @@
-import { Fragment, useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent, type Ref } from "react";
 import { formatTime, TIME_ZONE } from "./calendar";
 import { postJson, requestJson } from "./client";
 import { AttentionValue, ErrorNotice, Icon, Modal, Notice, Pager, Status, Table, statusAttention, type AttentionTone } from "./components";
 import { PAGE_SIZE } from "./file-detail";
 import { useEndpoint } from "./query";
+import { useDetailSelection } from "./use-detail-selection";
 
 type Run = {
   id: string; state: string; startDate: string | null; endDate: string | null;
@@ -36,10 +37,19 @@ function logAttention(message: string): AttentionTone | undefined {
   if (message === "Airflow запланировал повтор шага.") return "warning";
 }
 
+function RunMode({ type }: { type: Run["runType"] }) {
+  if (type !== "manual" && type !== "scheduled") return "—";
+  const manual = type === "manual";
+  const title = manual ? "Ручной запуск" : "Запуск по расписанию";
+  return <span className="run-mode" title={title}>
+    <Icon name={manual ? "hand" : "clock"} /><span className="sr-only">{title}</span>
+  </span>;
+}
+
 export function AirflowPanel({ active, read, trigger }: {
   active: boolean; read: boolean; trigger: boolean;
 }) {
-  const [selection, setSelection] = useState<string | null>();
+  const { selection, setSelection, headingRef, close } = useDetailSelection();
   const [created, setCreated] = useState<Run>();
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -79,23 +89,27 @@ export function AirflowPanel({ active, read, trigger }: {
       </div>
       {trigger && <ProcessingActions onStart={() => setConfirm(true)} />}
       {created && <Notice tone="success"><strong>Запуск создан</strong> <code>{created.id}</code>
-        <button className="button secondary small" type="button" onClick={() => setSelection(created.id)}>Открыть статус</button>
+        <button className="button secondary small" type="button"
+          onClick={(event) => setSelection(created.id, event.currentTarget)}>Открыть статус</button>
       </Notice>}
       {read && <div>
         {history.loading && <Notice>Загружаем историю запусков…</Notice>}
         <ErrorNotice error={history.error} onRetry={() => setRevision((value) => value + 1)} />
         {history.value && <>
           <Table label="История запусков Airflow" rows={history.value.runs} rowKey={(row) => row.id}
+            rowClassName={(row) => row.runType === "manual" ? "airflow-run-manual" : undefined}
             selectedKey={selected ?? undefined} empty="Запусков пока нет."
             columns={[
               { label: "ID запуска", cell: (row) => (
-                <button type="button" className="text-button id" aria-pressed={selected === row.id} onClick={() => setSelection(row.id)}>
+                <button type="button" className="text-button id" aria-pressed={selected === row.id}
+                  onClick={(event) => setSelection(row.id, event.currentTarget)}>
                   <code>{row.id}</code><Icon name="chevron" />
                 </button>
               ) },
               { label: "Статус", cell: (row) => <Status value={row.state} /> },
               { label: "Начало", cell: (row) => formatTime(row.startDate) },
               { label: "Длительность", cell: (row) => durationLabel(runDuration(row)) },
+              { label: "Режим", cell: (row) => <RunMode type={row.runType} /> },
               { label: "Тип", cell: (row) => row.runType === "manual" ? "Ручной" : row.runType === "scheduled" ? "По расписанию" : row.runType },
             ]} />
           <Pager size={PAGE_SIZE} offset={offset} count={history.value.runs.length} onChange={(next) => {
@@ -105,7 +119,7 @@ export function AirflowPanel({ active, read, trigger }: {
       </div>}
     </section>
     {active && selected && <RunDetail key={selected} id={selected} read={read}
-      created={selected === created?.id ? created : undefined} onClose={() => setSelection(null)} />}
+      created={selected === created?.id ? created : undefined} headingRef={headingRef} onClose={close} />}
     <Modal open={confirm} title="Запустить обработку очереди?" onClose={() => setConfirm(false)}>
       <p>Airflow создаст запуск <code>partner_charges</code> в режиме <code>resume</code>.</p>
       <ErrorNotice error={error} />
@@ -182,14 +196,17 @@ function ProcessingActions({ onStart }: { onStart: () => void }) {
   </div>;
 }
 
-function RunDetail({ id, read, created, onClose }: { id: string; read: boolean; created?: Run; onClose: () => void }) {
+function RunDetail({ id, read, created, onClose, headingRef }: {
+  id: string; read: boolean; created?: Run; onClose: () => void; headingRef: Ref<HTMLHeadingElement>;
+}) {
   const [task, setTask] = useState<Task>();
   const run = useEndpoint<Run>(runPath(id), { pollMs: 4000 });
   const tasks = useEndpoint<{ tasks: Task[] }>(runPath(id) + "/tasks", { enabled: read, pollMs: 4000 });
   const current = run.value ?? created;
   return <section className="surface" aria-label="Сведения о запуске">
     <div className="surface-head detail-head">
-      <div><h2>Сведения о запуске</h2><code className="file-id">{id}</code></div>
+      <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">Сведения о запуске</h2>
+        <code className="file-id">{id}</code></div>
       <button type="button" className="button small secondary" onClick={onClose}>Закрыть</button>
     </div>
     {run.loading && !current && <Notice>Получаем статус запуска…</Notice>}

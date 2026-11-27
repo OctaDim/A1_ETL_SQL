@@ -1,11 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { BrowserError } from "./client";
 
-type IconName = "files" | "report" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "out" | "chevron" | "refresh" | "arrow";
+type IconName = "files" | "report" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "hand" | "out" | "chevron" | "refresh" | "arrow";
 
 const iconSymbols: Record<IconName, string> = {
   files: "▤", report: "▥", pipeline: "⇄", api: "‹›", key: "⌑", upload: "↑", run: "▷", clock: "◷",
-  out: "↗", chevron: "›", refresh: "↻", arrow: "→",
+  hand: "☞", out: "↗", chevron: "›", refresh: "↻", arrow: "→",
 };
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {
@@ -98,10 +98,11 @@ export function Timing({ milliseconds }: { milliseconds?: number | null }) {
 export type Column<Row> = { label: string; cell: (row: Row) => ReactNode; numeric?: boolean };
 const VISIBLE_TABLE_ROWS = 5;
 
-export function Table<Row>({ rows, columns, rowKey, label, selectedKey, empty = "Записей за выбранный период нет." }: {
+export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selectedKey, empty = "Записей за выбранный период нет." }: {
   rows: Row[];
   columns: Column<Row>[];
   rowKey: (row: Row) => string | number;
+  rowClassName?: (row: Row) => string | undefined;
   label: string;
   selectedKey?: string | number;
   empty?: string;
@@ -139,7 +140,8 @@ export function Table<Row>({ rows, columns, rowKey, label, selectedKey, empty = 
       <thead><tr>{columns.map(({ label, numeric }) => (
         <th key={label} scope="col" className={numeric ? "numeric" : undefined}>{label}</th>
       ))}</tr></thead>
-      <tbody>{rows.map((row) => <tr key={rowKey(row)} data-selected={rowKey(row) === selectedKey || undefined}>
+      <tbody>{rows.map((row) => <tr key={rowKey(row)} className={rowClassName?.(row)}
+        data-selected={rowKey(row) === selectedKey || undefined}>
         {columns.map(({ label, numeric, cell }) => (
           <td key={label} className={numeric ? "numeric" : undefined}>{cell(row)}</td>
         ))}
@@ -189,20 +191,4 @@ export function ErrorNotice({ error, onRetry }: { error?: Error; onRetry?: () =>
     <span>{error.message}</span>
     {onRetry && <button className="button small secondary" type="button" onClick={onRetry}>Повторить</button>}
   </Notice>;
-}
-
-
-export function DetailHeading({ children, focusOnMount = true }: { children: ReactNode; focusOnMount?: boolean }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (!focusOnMount) return;
-    const previous = document.activeElement;
-    heading.current?.focus();
-    return () => {
-      if (document.activeElement === document.body && previous instanceof HTMLElement && previous.isConnected) {
-        previous.focus({ preventScroll: true });
-      }
-    };
-  }, [focusOnMount]);
-  return <h2 ref={heading} tabIndex={-1}>{children}</h2>;
 }

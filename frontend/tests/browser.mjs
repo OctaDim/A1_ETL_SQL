@@ -21,10 +21,18 @@ const identities = {
   "partner-111": ["Партнёр A1 (Тестовый)", "local-demo-a"],
   "partner-333": ["Партнёр A1 (Тестовый)", "local-demo-b"],
 };
+
+async function waitForDetailHeading(page, heading) {
+  await page.waitForFunction((element) => {
+    const bounds = element.getBoundingClientRect();
+    return document.activeElement === element && window.scrollY > 0 && bounds.top >= 0 && bounds.bottom <= innerHeight;
+  }, await heading.elementHandle());
+}
+
 let browser;
 try {
   browser = await chromium.launch();
-  const page = await browser.newPage({ baseURL: origin, timezoneId: "Europe/Minsk" });
+  const page = await browser.newPage({ baseURL: origin, timezoneId: "Europe/Minsk", reducedMotion: "reduce" });
   await page.goto("/");
   await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
   assert.equal(await page.getByRole("tab").count(), 1);
@@ -387,8 +395,9 @@ try {
     .evaluateAll((tabs) => tabs.map((tab) => tab.id));
   assert.deepEqual(tabIds, ["tab-etl", "tab-catalog"]);
   const sections = page.getByRole("group", { name: "Разделы ETL" });
-  const reportsButton = sections.getByRole("button", { name: "Отчёты по файлам партнёров", pressed: true });
+  const reportsButton = sections.getByRole("button", { name: "Отчёты по файлам партнёров" });
   await reportsButton.waitFor();
+  assert.equal(await reportsButton.getAttribute("aria-pressed"), "true");
   assert.equal(await reportsButton.locator('.icon[aria-hidden="true"]').innerText(), "▥");
   for (const field of ["from", "to"]) {
     const date = page.locator(`#panel-etl input[type="date"][name="${field}"]`);
@@ -401,8 +410,17 @@ try {
   const latest = (await files({ order: "newest", limit: "1" }, "local-demo"))[0];
   const firstFile = page.getByRole("table", { name: "Файлы" }).locator('tbody tr[data-selected="true"]');
   const report = page.getByRole("region", { name: "Отчёт по файлу" });
-  await firstFile.getByRole("button", { name: latest.filename, exact: true, pressed: true }).waitFor();
+  const latestFile = firstFile.getByRole("button", { name: latest.filename, exact: true, pressed: true });
+  await latestFile.waitFor();
   await report.getByText(latest.file_id, { exact: true }).waitFor();
+  const latestHeading = report.getByRole("heading", { name: latest.filename, exact: true });
+  assert.equal(await latestHeading.evaluate((heading) => document.activeElement === heading), false);
+  for (let click = 0; click < 2; click++) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await latestFile.click();
+    await waitForDetailHeading(page, latestHeading);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
   const oracleTiming = page.locator("#panel-etl .timing").filter({ hasText: /^Oracle DB - \d+(?:\.\d+)? мс$/ }).first();
   assert.match(await oracleTiming.locator("strong").innerText(), /^\d+(?:\.\d+)?$/);
   const fileViewport = page.getByRole("region", { name: "Файлы", exact: true });
@@ -481,13 +499,40 @@ try {
 
   stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";
   await login("specialist-a1");
+  const historyPath = (url) => url.pathname === bff + "airflow/runs";
+  const scheduledId = "scheduled__test-" + tag;
+  await page.route(historyPath, async (route) => {
+    const response = await route.fetch();
+    const history = await response.json();
+    const [latest, ...older] = history.runs;
+    const scheduled = { ...latest, id: scheduledId, runType: "scheduled" };
+    await route.fulfill({ response, json: { runs: [latest, scheduled, ...older], total: history.total + 1 } });
+  });
   const scrollBefore = await page.evaluate(() => window.scrollY);
   await airflowsButton.click();
-  const selectedRun = page.getByRole("table", { name: "История запусков Airflow" }).locator('tbody tr[data-selected="true"]');
-  await selectedRun.getByRole("button", { name: runId, exact: true, pressed: true }).waitFor();
-  await page.getByRole("region", { name: "Сведения о запуске" }).getByText(runId, { exact: true }).waitFor();
+  const runHistory = page.getByRole("table", { name: "История запусков Airflow" });
+  const selectedRun = runHistory.locator('tbody tr[data-selected="true"]');
+  const runButton = selectedRun.getByRole("button", { name: runId, exact: true, pressed: true });
+  await runButton.waitFor();
+  const scheduledRun = runHistory.getByRole("row").filter({ hasText: scheduledId });
+  assert.equal(await selectedRun.getByRole("cell", { name: "Ручной запуск", exact: true }).locator(".icon").innerText(), "☞");
+  assert.equal(await scheduledRun.getByRole("cell", { name: "Запуск по расписанию", exact: true }).locator(".icon").innerText(), "◷");
+  assert.ok(await selectedRun.evaluate((row) => row.classList.contains("airflow-run-manual")));
+  assert.notEqual(await selectedRun.evaluate((row) => getComputedStyle(row).backgroundColor),
+    await scheduledRun.evaluate((row) => getComputedStyle(row).backgroundColor));
+  const runDetail = page.getByRole("region", { name: "Сведения о запуске" });
+  await runDetail.getByText(runId, { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.scrollY), scrollBefore);
   assert.ok(await airflowsButton.evaluate((button) => document.activeElement === button));
+  await runButton.click();
+  await waitForDetailHeading(page, runDetail.getByRole("heading", { name: "Сведения о запуске" }));
+  await page.unroute(historyPath);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await reportsButton.click();
+  const sectionScroll = await page.evaluate(() => window.scrollY);
+  await airflowsButton.click();
+  await runDetail.getByText(runId, { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.scrollY), sectionScroll);
   await page.getByRole("button", { name: "process_files", exact: true }).click();
   const tries = await page.request.get(runPath + "/tasks/process_files/tries");
   assert.equal(tries.status(), 200);
@@ -534,6 +579,7 @@ try {
   assert.equal(await uploadedRow.locator(".file-status .status-green").innerText(), "Обработан");
   assert.equal(await uploadedRow.locator(".file-status .status-red").innerText(), "Ошибки записей");
   await uploadedFile.click();
+  await waitForDetailHeading(page, report.getByRole("heading", { name: filename, exact: true }));
   await report.getByRole("heading", { name: "Качество данных" }).waitFor();
   assert.deepEqual(await report.locator(".detail-meta .file-status .status").allTextContents(), ["Обработан", "Ошибки записей"]);
   await report.getByRole("table", { name: "Принятые записи" }).getByText(firstCall, { exact: true }).waitFor();

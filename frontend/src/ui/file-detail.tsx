@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { formatTime } from "./calendar";
 import { BrowserError } from "./client";
-import { AttentionValue, DetailHeading, ErrorNotice, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { AttentionValue, ErrorNotice, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { useOperation } from "./query";
 
 export const PAGE_SIZE = 20;
@@ -141,8 +141,8 @@ function FileReport({ id, attemptId, partnerId, revision }: {
   </div>;
 }
 
-export function FileDetail({ id, partnerId, received, onClose, focusHeading }: {
-  id: string; partnerId?: string; received?: boolean; onClose: () => void; focusHeading?: boolean;
+export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
+  id: string; partnerId?: string; received?: boolean; onClose: () => void; headingRef: Ref<HTMLHeadingElement>;
 }) {
   const [revision, setRevision] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -156,7 +156,7 @@ export function FileDetail({ id, partnerId, received, onClose, focusHeading }: {
 
   return <section className="surface file-detail" aria-label="Отчёт по файлу">
     <div className="surface-head detail-head">
-      <div><DetailHeading focusOnMount={focusHeading}>{value?.filename ?? "Отчёт по файлу"}</DetailHeading>
+      <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">{value?.filename ?? "Отчёт по файлу"}</h2>
         <code className="file-id">{id}</code></div>
       <div className="actions">
         <button type="button" className="button secondary small" onClick={retry}>Обновить статус</button>

@@ -6,6 +6,7 @@ import { DateFilter } from "./date-picker";
 import { callColumns, FileDetail, FileStatus, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
 import { JsonValues } from "./json-values";
 import { useEndpoint, useOperation } from "./query";
+import { useDetailSelection } from "./use-detail-selection";
 
 type UploadReceipt = { file_id: string; state: string; upload_complete?: boolean };
 
@@ -56,10 +57,13 @@ function UploadForm({ onReceived, partnerId, uploadPartners, choosePartner, demo
   </section>;
 }
 
-function fileColumns(onSelect: (id: string) => void, selected?: string | null): Column<FileRow>[] {
+type SelectFile = (id: string, opener: HTMLButtonElement) => void;
+
+function fileColumns(onSelect: SelectFile, selected?: string | null): Column<FileRow>[] {
   return [
     { label: "Файл", cell: (row) => <button type="button" className="text-button file-link"
-      aria-pressed={selected === undefined ? undefined : selected === row.file_id} onClick={() => onSelect(row.file_id)}>
+      aria-pressed={selected === undefined ? undefined : selected === row.file_id}
+      onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
       {row.filename}<Icon name="chevron" />
     </button> },
     { label: "Получен", cell: (row) => formatTime(row.received_at) },
@@ -73,7 +77,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
   const [range, setRange] = useState(defaultDateRange);
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [selected, setSelected] = useState<string>();
+  const { selection: selected, setSelection, headingRef, close } = useDetailSelection();
   const [receipt, setReceipt] = useState<{ result: AppResult<UploadReceipt>; filename: string }>();
   const [chosen, setChosen] = useState("");
   const uploadAll = can(user, "partner.upload_all");
@@ -90,7 +94,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
       uploadPartners={partners.value?.uploadPartners} choosePartner={uploadAll ? (id) => {
         setChosen(id);
         setOffset(0);
-        setSelected(undefined);
+        setSelection(undefined);
         setReceipt(undefined);
       } : undefined} onReceived={(result, filename) => {
       setReceipt({ result, filename });
@@ -106,7 +110,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
       </AttentionValue>
       <Timing milliseconds={receipt.result.db_elapsed_ms} />
       {mayRead && <button className="button small secondary" type="button"
-        onClick={() => setSelected(receipt.result.data.file_id)}>Открыть файл</button>}
+        onClick={(event) => setSelection(receipt.result.data.file_id, event.currentTarget)}>Открыть файл</button>}
     </Notice>}
     {mayRead && <section className="surface">
       <div className="surface-head">
@@ -122,11 +126,11 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
       {files.loading && <Notice>Загружаем файлы партнёра…</Notice>}
       <ErrorNotice error={files.error} onRetry={() => setRevision((value) => value + 1)} />
       {files.value && <>
-        <Table label="Загрузки партнёра" rows={files.value.data} rowKey={(row) => row.file_id} columns={fileColumns(setSelected)} />
+        <Table label="Загрузки партнёра" rows={files.value.data} rowKey={(row) => row.file_id} columns={fileColumns(setSelection)} />
         <Pager size={PAGE_SIZE} offset={offset} count={files.value.data.length} onChange={setOffset} />
       </>}
     </section>}
-    {mayRead && selected && <FileDetail key={selected} id={selected} partnerId={partnerId} onClose={() => setSelected(undefined)}
+    {mayRead && selected && <FileDetail key={selected} id={selected} partnerId={partnerId} headingRef={headingRef} onClose={close}
       received={selected === receipt?.result.data.file_id && receipt.result.data.state === "queued"} />}
   </div>;
 }
@@ -148,7 +152,7 @@ const views = {
 type View = keyof typeof views;
 type ReportRow = FileRow | AttemptRow | CallRow | MartRow | HistoryRow;
 
-function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => void, selected: string | null) {
+function reportTable(view: View, rows: ReportRow[], onSelect: SelectFile, selected: string | null) {
   const label = views[view].title;
   switch (view) {
     case "files":
@@ -156,7 +160,8 @@ function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => vo
         selectedKey={selected ?? undefined} columns={fileColumns(onSelect, selected)} />;
     case "attempts":
       return <Table label={label} rows={rows as AttemptRow[]} rowKey={(row) => row.attempt_id} columns={[
-        { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.file_id)}>
+        { label: "Файл", cell: (row) => <button type="button" className="text-button"
+          onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
           <code className="id">{row.file_id}</code><Icon name="chevron" />
         </button> },
         { label: "Попытка", cell: (row) => row.attempt_id },
@@ -168,12 +173,15 @@ function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => vo
     case "calls":
       return <Table label={label} rows={rows as CallRow[]} rowKey={(row) => String(row.file_id) + ":" + row.line_number}
         columns={[...callColumns, { label: "Файл", cell: (row) => row.file_id ? (
-          <button type="button" className="text-button" onClick={() => { if (row.file_id) onSelect(row.file_id); }}>Открыть файл</button>
+          <button type="button" className="text-button" onClick={(event) => {
+            if (row.file_id) onSelect(row.file_id, event.currentTarget);
+          }}>Открыть файл</button>
         ) : "—" }]} />;
     case "mart":
       return <Table label={label} rows={rows as MartRow[]} rowKey={(row) => row.id} columns={[
         ...callColumns, { label: "Статус", cell: (row) => <Status value={row.status} /> },
-        { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.source_file)}>Открыть файл</button> },
+        { label: "Файл", cell: (row) => <button type="button" className="text-button"
+          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Открыть файл</button> },
       ]} />;
     case "history":
       return <Table label={label} rows={rows as HistoryRow[]} rowKey={(row) => row.id} columns={[
@@ -185,7 +193,8 @@ function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => vo
           <p>До изменения</p><pre><JsonValues value={row.previous_values} /></pre>
           <p>После изменения</p><pre><JsonValues value={row.new_values} /></pre>
         </details> },
-        { label: "Файл", cell: (row) => <button type="button" className="text-button" onClick={() => onSelect(row.source_file)}>Открыть файл</button> },
+        { label: "Файл", cell: (row) => <button type="button" className="text-button"
+          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Открыть файл</button> },
       ]} />;
   }
 }
@@ -200,7 +209,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
   const [draftFilter, setDraftFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [selection, setSelection] = useState<string | null>();
+  const { selection, setSelection, headingRef, close } = useDetailSelection();
   const field = view === "calls" || view === "mart" ? "subscriber_id" : view === "history" ? "call_id" : null;
   const params: Params = {
     ...range, limit: String(PAGE_SIZE), offset: String(offset), ...(field && filter ? { [field]: filter } : {}),
@@ -256,7 +265,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
         </>}
       </>}
     </section>
-    {active && partnerId && selected && <FileDetail key={partnerId + ":" + selected} id={selected} partnerId={partnerId} focusHeading={false}
-      onClose={() => setSelection(null)} />}
+    {active && partnerId && selected && <FileDetail key={partnerId + ":" + selected} id={selected} partnerId={partnerId}
+      headingRef={headingRef} onClose={close} />}
   </div>;
 }
