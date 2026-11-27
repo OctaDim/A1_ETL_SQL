@@ -58,6 +58,7 @@ const statuses: Record<string, [label: string, tone: string]> = {
   removed: ["Удалено", "slate"],
   invalid: ["Ошибка в файле", "red"],
   record_errors: ["Ошибки записей", "red"],
+  record_corrections: ["Скорректированные записи", "blue"],
   failed: ["Ошибка", "red"],
   upstream_failed: ["Ошибка предыдущего шага", "red"],
 };

@@ -334,7 +334,7 @@ input::file-selector-button {
 .status-blue { background: var(--blue-wash); color: var(--blue); }
 .status-red { background: var(--red-wash); color: var(--red); outline: 1px solid #dca8a3; outline-offset: -1px; font-weight: 750; }
 .status-slate { background: #edf1f2; color: #40565e; }
-.file-status { display: inline-flex; align-items: center; gap: .35rem; }
+.file-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 
 .table-scroll { overflow: auto; width: 100%; max-block-size: var(--table-window-height, none); border: 1px solid var(--border); border-radius: .38rem; }
 table { width: 100%; border-collapse: collapse; font-size: .88rem; }
@@ -373,6 +373,7 @@ td .file-link { min-inline-size: 10rem; }
   grid-template-rows: 1fr auto;
   background: var(--canvas);
   padding: .65rem;
+  border: 1px solid var(--border-strong);
   border-radius: .4rem;
 }
 .metrics dt { color: var(--muted); font-size: .81rem; }

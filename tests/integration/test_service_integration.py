@@ -187,6 +187,10 @@ def assert_partner(client, port, env, work, tag, tokens):
         assert get("/available-days", params={**data_window, "report": "history"}) == []
     correction_report = get(f"/files/{correction}/report")
     assert (correction_report["added"], correction_report["corrected"], correction_report["changed"]) == (0, 1, 1)
+    file_badges = {row["file_id"]: row["corrected"] for row in get("/files", params=date_args)}
+    assert file_badges[original] == 0 and file_badges[correction] == 1
+    correction_detail = get(f"/files/{correction}")
+    assert correction_detail["corrected"] == correction_detail["attempts"][0]["corrected"] == 1
     assert get(f"/files/{correction}/history", params={"kind": "created"}) == []
     changes = get(f"/files/{correction}/history", params={"kind": "corrected"})
     assert len(changes) == 1 and changes[0]["kind"] == "corrected"
@@ -197,7 +201,9 @@ def assert_partner(client, port, env, work, tag, tokens):
     assert any(row["call_id"] == "same" for row in calls)
     assert all(row["call_id"] != "next-day" for row in calls)
     assert len(get(f"/files/{original}/records")) == 2
-    assert len(get("/file-reports", params=date_args)) == 7
+    period_attempts = get("/file-reports", params=date_args)
+    assert len(period_attempts) == 7
+    assert next(row["corrected"] for row in period_attempts if row["file_id"] == correction) == 1
     period_report = get("/file-reports", params={**date_args, "file_id": original})
     assert period_report["reasons"] == report["reasons"]
     assert period_report["subscriber_summary"] == report["subscriber_summary"]
@@ -206,6 +212,9 @@ def assert_partner(client, port, env, work, tag, tokens):
     assert not any(event["event"] == "file_processed" for event in resume)
     run("new-validation", extra=("--mode", "revalidate", "--date", day.isoformat()))
     assert len(get(f"/files/{original}")["attempts"]) == 2
+    correction_detail = get(f"/files/{correction}")
+    assert correction_detail["corrected"] == 0
+    assert [attempt["corrected"] for attempt in correction_detail["attempts"]] == [0, 1]
     assert get(f"/files/{original}/report", params={"attempt_id": report["attempt_id"]})["rejected"] == 3
     assert get(f"/files/{original}/history") == []
     assert get(f"/files/{original}/history", params={"attempt_id": report["attempt_id"], "limit": 1}) == original_changes

@@ -20,11 +20,24 @@ Subscriber = Annotated[str | None, Query(max_length=128)]
 PAGINATION = " OFFSET :offset ROWS FETCH NEXT :row_limit ROWS ONLY"
 FILES_SOURCE = " FROM etl_test.partner_etl_files f"
 FILES_SCOPE = " WHERE f.partner_id = :partner_id"
+HISTORY_FOR_ATTEMPT = """
+    h.source_file = COALESCE(a.duplicate_of, a.file_id)
+    AND h.created BETWEEN a.created AND a.updated
+"""
+CORRECTED_COUNT = """
+    CASE WHEN a.changed > 0 THEN (
+        SELECT COUNT(*)
+        FROM etl_test.partner_call_history h
+        JOIN etl_test.partner_calls c ON c.id = h.call_row_id
+        WHERE c.partner_id = f.partner_id AND
+""" + HISTORY_FOR_ATTEMPT + """
+    ) ELSE 0 END AS corrected
+"""
 FILES = """
     SELECT f.file_id, f.filename, f.received_at, f.checksum, f.byte_count, f.upload_complete,
-           f.state, f.latest_attempt, f.created, f.updated, COALESCE(latest.rejected, 0) AS rejected
-""" + FILES_SOURCE + """
-    LEFT JOIN etl_test.partner_etl_attempts latest ON latest.id = f.latest_attempt AND latest.file_id = f.file_id
+           f.state, f.latest_attempt, f.created, f.updated, COALESCE(a.rejected, 0) AS rejected,
+""" + CORRECTED_COUNT + FILES_SOURCE + """
+    LEFT JOIN etl_test.partner_etl_attempts a ON a.id = f.latest_attempt AND a.file_id = f.file_id
 """ + FILES_SCOPE
 RECEIVED_IN_PERIOD = """
     AND f.received_at >= :date_from AND f.received_at < :date_to
@@ -39,12 +52,14 @@ ATTEMPT_SOURCE = """
     JOIN etl_test.partner_etl_files f ON f.file_id = a.file_id
     WHERE f.partner_id = :partner_id
 """
-ATTEMPTS = """
+ATTEMPT_COLUMNS = """
     SELECT a.id AS attempt_id, a.file_id, a.mode_name, a.state, a.rows_read, a.accepted, a.rejected,
            a.changed, a.file_error, a.duplicate_of, a.created, a.updated
-""" + ATTEMPT_SOURCE
+"""
+ATTEMPTS = ATTEMPT_COLUMNS + ATTEMPT_SOURCE
+ATTEMPTS_WITH_CORRECTIONS = ATTEMPT_COLUMNS + ", " + CORRECTED_COUNT + ATTEMPT_SOURCE
 LATEST_IN_PERIOD = RECEIVED_IN_PERIOD + " AND f.latest_attempt = a.id"
-ATTEMPTS_PERIOD = ATTEMPTS + LATEST_IN_PERIOD + """
+ATTEMPTS_PERIOD = ATTEMPTS_WITH_CORRECTIONS + LATEST_IN_PERIOD + """
     ORDER BY f.received_at, f.file_id
 """ + PAGINATION
 REASONS = """
@@ -78,9 +93,8 @@ FILE_CHANGE_SOURCE = """
     JOIN etl_test.partner_etl_files f ON f.file_id = a.file_id
     JOIN etl_test.partner_etl_accepted r ON r.attempt_id = a.id
     JOIN etl_test.partner_calls c ON c.partner_id = f.partner_id AND c.call_id = r.call_id
-    LEFT JOIN etl_test.partner_call_history h ON h.call_row_id = c.id
-      AND h.source_file = COALESCE(a.duplicate_of, a.file_id)
-      AND h.created BETWEEN a.created AND a.updated
+    LEFT JOIN etl_test.partner_call_history h ON h.call_row_id = c.id AND
+""" + HISTORY_FOR_ATTEMPT + """
     WHERE a.id = :attempt AND f.partner_id = :partner_id
       AND (h.id IS NOT NULL OR c.created BETWEEN a.created AND a.updated)
 """
@@ -207,7 +221,7 @@ def file_detail(
     files = reader.scoped(FILES + " AND f.file_id = :file_id", file_id=file_id)
     if not files:
         raise HTTPException(404, "File not found")
-    attempts = reader.scoped(ATTEMPTS + " AND f.file_id = :file_id ORDER BY a.id DESC" + PAGINATION,
+    attempts = reader.scoped(ATTEMPTS_WITH_CORRECTIONS + " AND f.file_id = :file_id ORDER BY a.id DESC" + PAGINATION,
                              file_id=file_id, row_limit=limit, offset=offset)
     return response({**files[0], "attempts": attempts}, reader.elapsed)
 

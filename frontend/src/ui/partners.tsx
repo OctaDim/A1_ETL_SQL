@@ -67,7 +67,7 @@ function fileColumns(onSelect: SelectFile, selected?: string | null): Column<Fil
       {row.filename}<Icon name="chevron" />
     </button> },
     { label: "Получен", cell: (row) => formatTime(row.received_at) },
-    { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} /> },
+    { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
     { label: "ID последней обработки", numeric: true, cell: (row) => row.latest_attempt ?? "—" },
     { label: "Размер, Б", numeric: true, cell: (row) => row.byte_count },
   ];
@@ -165,7 +165,7 @@ function reportTable(view: View, rows: ReportRow[], onSelect: SelectFile, select
           <code className="id">{row.file_id}</code><Icon name="chevron" />
         </button> },
         { label: "Попытка", cell: (row) => row.attempt_id },
-        { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} /> },
+        { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
         { label: "Прочитано", numeric: true, cell: (row) => row.rows_read },
         { label: "Принято", numeric: true, cell: (row) => row.accepted },
         { label: "Отклонено", numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
