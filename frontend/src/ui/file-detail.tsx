@@ -175,7 +175,9 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
         <Timing milliseconds={detail.value?.db_elapsed_ms} />
       </div>
       {(value.upload_complete === false || value.upload_complete === 0) &&
-        <Notice tone="warning">Загрузка прервалась. ETL проверяет полученную часть файла.</Notice>}
+        <Notice tone="warning">{value.state === "partial"
+          ? "Загрузка прервалась. Проверка полученной части завершена."
+          : "Загрузка прервалась."}</Notice>}
       {value.latest_attempt == null && value.attempts.length === 0 ? <Notice>Файл ожидает обработки ETL.</Notice> : <>
         <h3>Попытки обработки</h3>
         <Table label="Попытки обработки" rows={value.attempts} rowKey={(row) => row.attempt_id}

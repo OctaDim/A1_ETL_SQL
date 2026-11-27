@@ -420,6 +420,10 @@ try {
     await latestFile.click();
     await waitForDetailHeading(page, latestHeading);
   }
+  const brokenFile = page.getByRole("table", { name: "Файлы", exact: true })
+    .getByRole("button", { name: partialName, exact: true });
+  await brokenFile.click();
+  await report.getByText("Загрузка прервалась.", { exact: true }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   const oracleTiming = page.locator("#panel-etl .timing").filter({ hasText: /^Oracle DB - \d+(?:\.\d+)? мс$/ }).first();
   assert.match(await oracleTiming.locator("strong").innerText(), /^\d+(?:\.\d+)?$/);
@@ -621,8 +625,17 @@ try {
   const unchangedMetric = changedMetric.filter({ has: page.getByText("0", { exact: true }) });
   await unchangedMetric.waitFor();
   assert.equal(await unchangedMetric.getAttribute("class"), null);
-  stage = "каталог специалиста";
+  stage = "предупреждение после завершения проверки прерванной загрузки";
   await login("specialist-a1");
+  await brokenFile.click();
+  const completedWarning = report.getByText("Загрузка прервалась. Проверка полученной части завершена.", { exact: true });
+  await completedWarning.waitFor();
+  await report.locator(".detail-meta").getByText("Обработан частично", { exact: true }).waitFor();
+  const refreshedFile = page.waitForResponse((response) => response.url().endsWith("/api/bff/app/partner-file"));
+  await report.getByRole("button", { name: "Обновить статус" }).click();
+  assert.equal((await refreshedFile).status(), 200);
+  await completedWarning.waitFor();
+  stage = "каталог специалиста";
   await catalogue({ healthChecks: staffChecks, upload: false, forbidden: ["Готовность приёма файлов"] });
   console.log("PASS браузер: вход, CSV, обрыв загрузки, изоляция, ручной DAG, статус и отчёт Oracle");
 } catch (error) {
