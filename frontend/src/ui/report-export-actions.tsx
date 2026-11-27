@@ -41,6 +41,7 @@ export function ReportExportActions({ scope, disabled }: { scope: ReportScope; d
   const [browserDownload, setBrowserDownload] = useState<Format>();
   const [email, setEmail] = useState<EmailDialog>();
   const data = { locale, scope };
+  const exportLabel = t(scope.kind === "files" ? "Выгрузить список" : "Выгрузить отчет");
 
   async function download(action: Format, useBrowser = false) {
     setDownloadError(undefined);
@@ -133,13 +134,13 @@ export function ReportExportActions({ scope, disabled }: { scope: ReportScope; d
 
   return <>
     <button className="button secondary small" type="button" disabled={disabled || busy} popoverTarget={exportId}>
-      {t("Выгрузить")}
+      {exportLabel}
       <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
         strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
         <path d="m2.5 4.5 3.5 3.5 3.5-3.5" />
       </svg>
     </button>
-    <div ref={exportPopup} id={exportId} popover="auto" className="report-export-popover" role="group" aria-label={t("Выгрузить")}>
+    <div ref={exportPopup} id={exportId} popover="auto" className="report-export-popover" role="group" aria-label={exportLabel}>
       <button className="button small" type="button" disabled={disabled || busy} onClick={() => choose("pdf")}><DiskIcon />PDF</button>
       <button className="button small" type="button" disabled={disabled || busy} onClick={() => choose("csv")}><DiskIcon />CSV</button>
       <button className="button small" type="button" aria-haspopup="dialog" disabled={disabled || busy}
@@ -165,7 +166,7 @@ export function ReportExportActions({ scope, disabled }: { scope: ReportScope; d
           : "Отправка невозможна. E-mail партнёра не задан в конфигурации.")}</Notice>}
       {email?.step === "confirm" && <p>{t(scope.kind === "files"
         ? "Список файлов будет отправлен на настроенный e-mail партнёра во вложении CSV."
-        : "Отчёт по файлу будет отправлен на настроенный e-mail партнёра во вложении CSV.")}</p>}
+        : "Отчёт по файлу будет отправлен на настроенный e-mail партнёра во вложениях CSV и PDF.")}</p>}
       {email?.step === "error" && <ErrorNotice error={email.error} />}
       {email?.step === "sent" && <Notice tone="success">{t("SMTP принял письмо к отправке.")}</Notice>}
       <div className="dialog-actions">

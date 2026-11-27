@@ -317,7 +317,7 @@ try {
   await firstListedFile.filter({ hasText: olderFile.filename }).waitFor();
 
   stage = "CSV списка выгружает обе страницы, окно E-mail сообщает об отсутствующих настройках";
-  const listExport = partnerPanel.getByRole("button", { name: "Выгрузить", exact: true });
+  const listExport = partnerPanel.getByRole("button", { name: "Выгрузить список", exact: true });
   const exportCsv = partnerPanel.getByRole("button", { name: "CSV", exact: true });
   assert.equal(await exportCsv.isVisible(), false);
   await listExport.focus();
@@ -737,7 +737,7 @@ try {
   stage = "PDF выбранного отчёта скачивается из карточки файла";
   await installSavePicker(page);
   assert.equal(await report.getByRole("button", { name: "Обновить статус" }).locator('.icon[aria-hidden="true"]').innerText(), "↻");
-  await report.getByRole("button", { name: "Выгрузить", exact: true }).click();
+  await report.getByRole("button", { name: "Выгрузить отчет", exact: true }).click();
   await report.getByRole("button", { name: "PDF", exact: true }).click();
   await page.waitForFunction(() => window.a1SaveTest.saved);
   const { contents: pdfContents, suggestedName: pdfName } = await page.evaluate(() => window.a1SaveTest);
@@ -844,9 +844,10 @@ try {
   await partnerList.getByRole("row").filter({ hasText: filename }).getByText("Обработан", { exact: true }).waitFor();
   await partnerList.getByRole("row").filter({ hasText: invalidName }).getByText("Ошибка файла", { exact: true }).waitFor();
   await uploadRow(invalidName).getByRole("button", { name: "Отчет по файлу", exact: true }).click();
-  const emptyShare = uploadedReport.locator(".metrics > div").filter({ hasText: "Доля принятых" }).locator("dd");
+  const emptyShare = uploadedReport.locator(".metrics > div").filter({ hasText: "Прочитано/Принято" }).locator("dd");
   await emptyShare.waitFor();
   assert.equal(await emptyShare.innerText(), "—");
+  assert.equal(await emptyShare.locator("..").evaluate((card) => card.classList.contains("metric-error")), true);
   assert.equal(await partnerFrom.inputValue(), russianDate(startDay));
   assert.equal(await partnerTo.inputValue(), russianDate(endDay));
   await partnerObserver.close();
@@ -1066,7 +1067,7 @@ try {
   await rejections.waitFor();
   const rejectionMarks = rejections.locator(".attention-error");
   assert.deepEqual(await rejectionMarks.allTextContents(), ["3", "Отрицательная длительность"]);
-  const errorMetric = report.locator(".metrics .metric-error");
+  const errorMetric = report.locator(".metrics .metric-error").filter({ hasText: /^Отклонено/ });
   assert.equal(await errorMetric.locator("dd").innerText(), "1");
   assert.equal(await report.locator(".metrics > div:has(dt:text-is('Принято')).metric-error").count(), 0);
   const addedMetric = report.locator(".metrics > div").filter({ hasText: "Добавлено начислений" });
@@ -1074,10 +1075,11 @@ try {
   assert.equal(await addedMetric.locator("dd").innerText(), "1");
   assert.equal(await correctedMetric.locator("dd").innerText(), "0");
   const acceptedMetric = report.locator(".metrics > div").filter({ hasText: /^Принято/ });
-  const acceptedShare = report.locator(".metrics > div").filter({ hasText: "Доля принятых" }).locator("dd");
+  const acceptedShare = report.locator(".metrics > div").filter({ hasText: "Прочитано/Принято" }).locator("dd");
   assert.deepEqual((await report.locator(".metrics dt").allTextContents()).slice(0, 3),
-    ["Прочитано строк", "Принято", "Доля принятых"]);
+    ["Прочитано строк", "Принято", "Прочитано/Принято"]);
   assert.equal((await acceptedShare.innerText()).replace(/\s/g, ""), "50%");
+  assert.equal(await acceptedShare.locator("..").evaluate((card) => card.classList.contains("metric-error")), true);
   assert.equal(await addedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor),
     await acceptedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor));
   assert.equal(await correctedMetric.evaluate((metric) => metric.classList.contains("metric-info")), false);
@@ -1252,7 +1254,9 @@ try {
   const fileReportEnglish = englishPartners.getByRole("region", { name: "File report", exact: true });
   await fileReportEnglish.getByRole("heading", { name: filename, exact: true }).waitFor();
   await fileReportEnglish.getByRole("heading", { name: "Data quality", exact: true }).waitFor();
-  assert.equal(await fileReportEnglish.locator(".metrics > div").filter({ hasText: "Acceptance rate" }).locator("dd").innerText(), "50%");
+  assert.equal(await englishPartners.getByRole("button", { name: "Export list", exact: true }).count(), 1);
+  assert.equal(await fileReportEnglish.getByRole("button", { name: "Export report", exact: true }).count(), 1);
+  assert.equal(await fileReportEnglish.locator(".metrics > div").filter({ hasText: "Read/Accepted" }).locator("dd").innerText(), "50%");
   assert.match(await fileReportEnglish.locator(".detail-meta").innerText(), /\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b/);
   await fileReportEnglish.getByText("Negative duration", { exact: true }).first().waitFor();
   await page.getByRole("tab", { name: "API", exact: true }).click();

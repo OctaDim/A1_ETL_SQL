@@ -5,6 +5,7 @@ import { displayDate, formatTime, parseDateInput } from "../ui/calendar.ts";
 import { translate, type Locale, type Translate } from "../ui/translations.ts";
 import type { AttemptRow, CallRow, FileRow } from "../ui/file-detail";
 import { lastIncludedDay, reportFilename, type ReportScope } from "../report-scope.ts";
+import { formatAcceptanceRate } from "../report-metrics.ts";
 
 type Cell = string | number | null | undefined;
 type Section = { title: string; columns: string[]; rows: Cell[][] };
@@ -130,9 +131,10 @@ export async function loadReport(source: ReturnType<typeof exportSource>, scope:
   }
   const records = await allRows<CallRow>((offset) => source.read("partner-file-records", { ...base, offset }));
   result.sections.push(
-    section(t, "Качество данных", ["ID обработки", "Прочитано строк", "Принято", "Отклонено", "Добавлено начислений",
+    section(t, "Качество данных", ["ID обработки", "Прочитано строк", "Принято", "Прочитано/Принято", "Отклонено", "Добавлено начислений",
       "Скорректировано начислений", "Ошибка файла", "Повтор файла"], [[
-      attemptId, first.rows_read, first.accepted, first.rejected, first.added, first.corrected, first.file_error, first.duplicate_of,
+      attemptId, first.rows_read, first.accepted, formatAcceptanceRate(first.accepted, first.rows_read, locale),
+      first.rejected, first.added, first.corrected, first.file_error, first.duplicate_of,
     ]]),
     section(t, "Причины отклонений", ["Причина", "Отклонено"], Object.entries(first.reasons)),
     section(t, "Отклонённые строки", ["Строка", "Вызов", "Причина"], rejections.map((row) =>

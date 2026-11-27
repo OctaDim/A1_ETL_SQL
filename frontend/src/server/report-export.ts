@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import nodemailer from "nodemailer";
+import nodemailer, { type SendMailOptions } from "nodemailer";
 import { ensureOrigin, requireUser } from "./auth.ts";
 import { getConfig, type Config } from "./config.ts";
 import { HttpError, json, readRequestJson, record } from "./http.ts";
@@ -34,6 +34,14 @@ function issueConfirmation(details: Omit<Confirmation, "expires">) {
 }
 
 async function sendReport(smtp: NonNullable<Config["smtp"]>, confirmation: Confirmation, document: Awaited<ReturnType<typeof loadReport>>) {
+  const isFileReport = confirmation.scope.kind === "file";
+  const attachments: NonNullable<SendMailOptions["attachments"]> = [
+    { filename: document.filename + ".csv", content: renderCsv(document), contentType: "text/csv; charset=utf-8" },
+  ];
+  if (isFileReport) {
+    attachments.push({ filename: document.filename + ".pdf", content: await renderPdf(document), contentType: "application/pdf" });
+  }
+  const message = isFileReport ? "Отчёт приложен в форматах CSV и PDF." : "Отчёт приложен в формате CSV.";
   const transport = nodemailer.createTransport({
     host: smtp.host, port: smtp.port,
     secure: smtp.security === "implicit", requireTLS: smtp.security === "starttls", ignoreTLS: smtp.security === "none",
@@ -43,8 +51,8 @@ async function sendReport(smtp: NonNullable<Config["smtp"]>, confirmation: Confi
   try {
     const outcome = await transport.sendMail({
       from: smtp.from, to: confirmation.recipient, subject: document.title,
-      text: document.context + "\n\n" + translate(confirmation.locale, "Отчёт приложен в формате CSV."),
-      attachments: [{ filename: document.filename + ".csv", content: renderCsv(document), contentType: "text/csv; charset=utf-8" }],
+      text: document.context + "\n\n" + translate(confirmation.locale, message),
+      attachments,
     });
     if (outcome.accepted.length !== 1) throw new Error("Recipient was not accepted");
   } catch {

@@ -46,7 +46,7 @@ export async function renderPdf(document: ReportDocument) {
       layout: "lightHorizontalLines",
       table: {
         headerRows: 1,
-        widths: section.columns.map(() => "*"),
+        widths: section.columns.map(() => (100 / section.columns.length) + "%"),
         body: [
           section.columns.map((text) => ({ text, bold: true })),
           ...section.rows.map((row) => row.map((value) => String(value ?? "—"))),

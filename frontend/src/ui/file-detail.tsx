@@ -1,4 +1,5 @@
 import { useState, type Ref } from "react";
+import { formatAcceptanceRate } from "../report-metrics";
 import { formatTime } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { BrowserError } from "./client";
@@ -144,9 +145,6 @@ function FileReport({ id, attemptId, partnerId, revision }: {
     ...base, limit: String(PAGE_SIZE), offset: String(recordOffset),
   }, { partnerId, revision, keepDataOnRefresh: true });
   const result = report.value?.data;
-  const acceptedShare = result && result.rows_read > 0
-    ? new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(result.accepted / result.rows_read)
-    : "—";
 
   return <div className="file-report">
     {report.loading && <Notice>{t("Загружаем отчёт о качестве…")}</Notice>}
@@ -158,7 +156,9 @@ function FileReport({ id, attemptId, partnerId, revision }: {
       <dl className="metrics">
         <div><dt>{t("Прочитано строк")}</dt><dd>{result.rows_read}</dd></div>
         <div><dt>{t("Принято")}</dt><dd>{result.accepted}</dd></div>
-        <div><dt>{t("Доля принятых")}</dt><dd>{acceptedShare}</dd></div>
+        <div className={result.rows_read <= 0 || result.accepted !== result.rows_read ? "metric-error" : undefined}>
+          <dt>{t("Прочитано/Принято")}</dt><dd>{formatAcceptanceRate(result.accepted, result.rows_read, locale)}</dd>
+        </div>
         <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>{t("Отклонено")}</dt><dd>{result.rejected}</dd></div>
         <ChangeMetric label={t("Добавлено начислений")} count={result.added}
           show={() => setChangeSelection({ attemptId: result.attempt_id, kind: "created" })} />
