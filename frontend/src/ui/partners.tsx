@@ -175,13 +175,13 @@ function reportTable(view: View, rows: ReportRow[], onSelect: SelectFile, select
         columns={[...callColumns, { label: "Файл", cell: (row) => row.file_id ? (
           <button type="button" className="text-button" onClick={(event) => {
             if (row.file_id) onSelect(row.file_id, event.currentTarget);
-          }}>Открыть файл</button>
+          }}>Отчет по файлу</button>
         ) : "—" }]} />;
     case "mart":
       return <Table label={label} rows={rows as MartRow[]} rowKey={(row) => row.id} columns={[
         ...callColumns, { label: "Статус", cell: (row) => <Status value={row.status} /> },
         { label: "Файл", cell: (row) => <button type="button" className="text-button"
-          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Открыть файл</button> },
+          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Отчет по файлу</button> },
       ]} />;
     case "history":
       return <Table label={label} rows={rows as HistoryRow[]} rowKey={(row) => row.id} columns={[
@@ -194,7 +194,7 @@ function reportTable(view: View, rows: ReportRow[], onSelect: SelectFile, select
           <p>После изменения</p><pre><JsonValues value={row.new_values} /></pre>
         </details> },
         { label: "Файл", cell: (row) => <button type="button" className="text-button"
-          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Открыть файл</button> },
+          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Отчет по файлу</button> },
       ]} />;
   }
 }

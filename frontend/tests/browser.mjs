@@ -640,7 +640,9 @@ try {
   const { params: dayParams } = dayReport.request().postDataJSON();
   assert.equal(dayParams.from, "2026-11-01");
   assert.equal(dayParams.to, "2026-11-02");
-  await page.getByRole("table", { name: "Успешные записи" }).getByText(firstCall, { exact: true }).waitFor();
+  const successfulCall = page.getByRole("table", { name: "Успешные записи" }).getByText(firstCall, { exact: true });
+  await successfulCall.locator("xpath=ancestor::tr").getByRole("button", { name: "Отчет по файлу", exact: true }).click();
+  await report.getByRole("heading", { name: filename, exact: true }).waitFor();
   await callFrom.fill("2026-11-02");
   await applyPeriod.click();
   await page.getByRole("alert").getByText("Дата окончания не может быть раньше даты начала.", { exact: true }).waitFor();
