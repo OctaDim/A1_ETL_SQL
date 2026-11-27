@@ -1,7 +1,8 @@
 import { useState, type Ref } from "react";
 import { formatTime } from "./calendar";
 import { BrowserError } from "./client";
-import { AttentionValue, ErrorNotice, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { AttentionValue, ErrorNotice, Modal, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { JsonValues } from "./json-values";
 import { useOperation } from "./query";
 
 export const PAGE_SIZE = 20;
@@ -72,12 +73,51 @@ type Report = AttemptRow & {
   subscriber_summary: Subscriber[]; rejections: Rejection[]; reasons: Record<string, number>;
 };
 
+type ChargeValues = { cost: Money };
+type ChargeChange = {
+  line_number: number; call_id: string; changed_at: string; kind: "created" | "corrected";
+  previous_values: ChargeValues | null; new_values: ChargeValues;
+};
+
+function FileChanges({ id, attemptId, partnerId }: { id: string; attemptId: number; partnerId?: string }) {
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const changes = useOperation<ChargeChange[]>("partner-file-history", {
+    file_id: id, attempt_id: String(attemptId), limit: String(PAGE_SIZE), offset: String(offset),
+  }, { partnerId, revision });
+
+  return <>
+    <p className="hint">Попытка № {attemptId}</p>
+    {changes.loading && <Notice>Загружаем историю начислений…</Notice>}
+    <ErrorNotice error={changes.error} onRetry={() => setRevision((current) => current + 1)} />
+    {changes.value && <>
+      <Timing milliseconds={changes.value.db_elapsed_ms} />
+      <Table label="Изменения начислений" rows={changes.value.data} rowKey={(row) => row.line_number}
+        empty="В этой попытке начисления не менялись."
+        columns={[
+          { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
+          { label: "Операция", cell: (row) => row.kind === "created" ? "Добавлено" : "Скорректировано" },
+          { label: "Время изменения", cell: (row) => formatTime(row.changed_at) },
+          { label: "До", numeric: true, cell: (row) => row.previous_values?.cost ?? "—" },
+          { label: "После", numeric: true, cell: (row) => row.new_values.cost },
+          { label: "Значения", cell: (row) => <details className="inline-details">
+            <summary>Показать</summary>
+            {row.previous_values && <><p>До изменения</p><pre><JsonValues value={row.previous_values} /></pre></>}
+            <p>После изменения</p><pre><JsonValues value={row.new_values} /></pre>
+          </details> },
+        ]} />
+      <Pager offset={offset} size={PAGE_SIZE} count={changes.value.data.length} onChange={setOffset} />
+    </>}
+  </>;
+}
+
 function FileReport({ id, attemptId, partnerId, revision }: {
   id: string; attemptId?: number; partnerId?: string; revision: number;
 }) {
   const [summaryOffset, setSummaryOffset] = useState(0);
   const [rejectionOffset, setRejectionOffset] = useState(0);
   const [recordOffset, setRecordOffset] = useState(0);
+  const [changeAttempt, setChangeAttempt] = useState<number>();
   const base = { file_id: id, ...(attemptId === undefined ? {} : { attempt_id: String(attemptId) }) };
   const report = useOperation<Report>("partner-file-report", {
     ...base, limit: String(PAGE_SIZE), summary_offset: String(summaryOffset), rejection_offset: String(rejectionOffset),
@@ -98,8 +138,9 @@ function FileReport({ id, attemptId, partnerId, revision }: {
         <div><dt>Прочитано строк</dt><dd>{result.rows_read}</dd></div>
         <div><dt>Принято</dt><dd>{result.accepted}</dd></div>
         <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>Отклонено</dt><dd>{result.rejected}</dd></div>
-        <div className={result.changed > 0 ? "metric-info" : undefined}>
-          <dt>Изменено начислений</dt><dd>{result.changed}</dd>
+        <div className={result.changed > 0 ? "metric-action metric-info" : "metric-action"}>
+          <dt><button type="button" className="metric-open" aria-haspopup="dialog"
+            onClick={() => setChangeAttempt(result.attempt_id)}>Изменено начислений</button></dt><dd>{result.changed}</dd>
         </div>
       </dl>
       {result.file_error && <Notice tone="error"><strong>Ошибка файла</strong> {describeReason(result.file_error)}</Notice>}
@@ -140,6 +181,13 @@ function FileReport({ id, attemptId, partnerId, revision }: {
         empty="Принятых записей нет." />
       <Pager offset={recordOffset} size={PAGE_SIZE} count={records.value.data.length} onChange={setRecordOffset} />
     </>}
+    <Modal open={changeAttempt !== undefined} title="История изменений начислений" className="file-changes-dialog"
+      onClose={() => setChangeAttempt(undefined)}>
+      {changeAttempt !== undefined && <FileChanges id={id} attemptId={changeAttempt} partnerId={partnerId} />}
+      <div className="dialog-actions">
+        <button type="button" className="button secondary" onClick={() => setChangeAttempt(undefined)}>Закрыть</button>
+      </div>
+    </Modal>
   </div>;
 }
 

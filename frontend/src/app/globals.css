@@ -369,6 +369,12 @@ td .file-link { min-inline-size: 10rem; }
 .metrics .metric-error { background: var(--red-wash); color: var(--red); }
 .metrics .metric-info { background: var(--blue-wash); color: var(--blue); }
 .metrics :is(.metric-error, .metric-info) dt { color: inherit; font-weight: 650; }
+.metric-action { position: relative; }
+.metric-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.metric-open::after { content: ""; position: absolute; inset: 0; border-radius: .4rem; }
+.metric-open:hover { text-decoration: underline; }
+.metric-open:focus-visible { outline: none; }
+.metric-open:focus-visible::after { outline: .15rem solid var(--focus); outline-offset: .18rem; }
 .reason-list { display: flex; flex-direction: column; gap: .2rem; max-width: 32rem; list-style: none; padding: 0; }
 .reason-list li { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem .45rem; background: var(--canvas); }
 .inline-details { min-width: 8rem; }
@@ -462,6 +468,8 @@ dialog {
 }
 dialog::backdrop { background: #14262878; }
 dialog h2 { margin-bottom: .8rem; }
+.file-changes-dialog { width: min(100% - 2rem, 55rem); }
+.file-changes-dialog .table-scroll { margin-block-start: .65rem; }
 .dialog-form { display: grid; gap: .8rem; }
 .dialog-actions { margin-block-start: .85rem; justify-content: flex-end; }
 .dialog-form .dialog-actions { margin-block-start: 0; }

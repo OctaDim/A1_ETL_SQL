@@ -727,6 +727,16 @@ try {
   assert.equal(await changedMetric.locator("dd").innerText(), "1");
   assert.equal(await changedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor), "rgb(234, 242, 251)");
   assert.equal(await changedMetric.locator("dt").evaluate((label) => getComputedStyle(label).color), "rgb(35, 78, 121)");
+  const changedCount = changedMetric.locator("dd");
+  await changedCount.scrollIntoViewIfNeeded();
+  const { x: countX, y: countY, height: countHeight } = await changedCount.boundingBox();
+  await page.mouse.click(countX + 4, countY + countHeight / 2);
+  const changesDialog = page.getByRole("dialog", { name: "История изменений начислений", exact: true });
+  const addedCall = changesDialog.getByRole("table", { name: "Изменения начислений" })
+    .getByRole("row").filter({ hasText: firstCall });
+  await addedCall.getByRole("cell", { name: "Добавлено", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await changesDialog.waitFor({ state: "hidden" });
   const reasons = report.getByRole("list", { name: "Причины отклонений" });
   assert.deepEqual(await reasons.locator(".attention-error").allTextContents(), ["Отрицательная длительность", "1"]);
   assert.ok(await rejectionMarks.first().evaluate((element) => {
@@ -779,7 +789,7 @@ try {
   }
   const unchangedMetric = changedMetric.filter({ has: page.getByText("0", { exact: true }) });
   await unchangedMetric.waitFor();
-  assert.equal(await unchangedMetric.getAttribute("class"), null);
+  assert.equal(await unchangedMetric.evaluate((metric) => metric.classList.contains("metric-info")), false);
   assert.equal(await page.evaluate(() => window.scrollY), beforeRefresh);
   await page.unroute(matchReport);
   stage = "предупреждение после завершения проверки прерванной загрузки";

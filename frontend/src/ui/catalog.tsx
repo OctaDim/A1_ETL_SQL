@@ -30,6 +30,7 @@ const names: Record<string, string> = {
   "partner-file-reports": "Отчёты по файлам",
   "partner-file-report": "Отчёт о качестве файла",
   "partner-file-records": "Принятые записи файла",
+  "partner-file-history": "История начислений по файлу",
   "partner-calls": "Успешные записи партнёра",
   "partner-mart": "Витрина начислений",
   "partner-history": "История корректировок",

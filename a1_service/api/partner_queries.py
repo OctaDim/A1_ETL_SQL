@@ -73,6 +73,21 @@ FILE_RECORDS = """
     WHERE r.attempt_id = :attempt AND r.status = :status
     ORDER BY r.line_number
 """ + PAGINATION
+FILE_CHANGES = """
+    SELECT r.line_number, r.call_id, r.subscriber_id, r.start_time, r.duration_sec, r.cost, r.status,
+           COALESCE(a.duplicate_of, a.file_id) AS source_file, COALESCE(h.edited, c.created) AS changed_at,
+           h.previous_values, h.new_values
+    FROM etl_test.partner_etl_attempts a
+    JOIN etl_test.partner_etl_files f ON f.file_id = a.file_id
+    JOIN etl_test.partner_etl_accepted r ON r.attempt_id = a.id
+    JOIN etl_test.partner_calls c ON c.partner_id = f.partner_id AND c.call_id = r.call_id
+    LEFT JOIN etl_test.partner_call_history h ON h.call_row_id = c.id
+      AND h.source_file = COALESCE(a.duplicate_of, a.file_id)
+      AND h.created BETWEEN a.created AND a.updated
+    WHERE a.id = :attempt AND f.partner_id = :partner_id
+      AND (h.id IS NOT NULL OR c.created BETWEEN a.created AND a.updated)
+    ORDER BY r.line_number, h.id
+""" + PAGINATION
 ACCEPTED_PERIOD = """
     SELECT f.file_id, r.line_number, r.call_id, r.subscriber_id, r.start_time, r.duration_sec, r.cost
     FROM etl_test.partner_etl_accepted r
@@ -252,6 +267,26 @@ def file_records(
     rows = reader.query(FILE_RECORDS, attempt=attempt["attempt_id"], status="completed",
                         row_limit=limit, offset=offset)
     return response(rows, reader.elapsed)
+
+
+@router.get("/files/{file_id}/history")
+def file_history(
+    file_id: FileID, reader: PartnerRead, attempt_id: Annotated[int | None, Query(ge=1)] = None,
+    limit: Limit = 100, offset: Offset = 0,
+):
+    attempt = find_attempt(reader, file_id, attempt_id)
+    rows = reader.scoped(FILE_CHANGES, attempt=attempt["attempt_id"], row_limit=limit, offset=offset)
+    snapshot_fields = ("subscriber_id", "start_time", "duration_sec", "cost", "status", "source_file")
+    changes = []
+    for row in rows:
+        corrected = row["previous_values"] is not None
+        changes.append({
+            "line_number": row["line_number"], "call_id": row["call_id"], "changed_at": row["changed_at"],
+            "kind": "corrected" if corrected else "created",
+            "previous_values": json.loads(row["previous_values"]) if corrected else None,
+            "new_values": json.loads(row["new_values"]) if corrected else {key: row[key] for key in snapshot_fields},
+        })
+    return response(changes, reader.elapsed)
 
 
 @router.get("/calls")

@@ -153,12 +153,18 @@ def assert_partner(client, port, env, work, tag, tokens):
         (3, "conflict"), (4, "conflict")
     ]
     assert report["subscriber_summary"][0]["successful_calls"] == 2
+    original_changes = get(f"/files/{original}/history", params={"limit": 1})
+    assert [row["call_id"] for row in original_changes] == ["same"]
+    assert original_changes[0]["kind"] == "created" and original_changes[0]["previous_values"] is None
+    assert Decimal(original_changes[0]["new_values"]["cost"]) == Decimal("5.50")
+    assert get(f"/files/{same_batch}/history") == []
+    assert client.get(f"{upload_path}/{original}/history", headers=b).status_code == 404
     assert get(f"/files/{bad}/report")["file_error"] == "invalid_header"
     partial_report = get(f"/files/{incomplete['file_id']}/report")
     assert partial_report["accepted"] == 1 and partial_report["reasons"] == {"truncated_row": 1}
 
     duplicate = upload(source)
-    upload(HEADER + call("same", known_subscriber, "0", "0", "failed"))
+    correction = upload(HEADER + call("same", known_subscriber, "0", "0", "failed"))
     upload(HEADER + call("fixable", known_subscriber, cost="2") + call("partial", known_subscriber)
            + call("tail", known_subscriber, "10", "1.00"))
     run("correction")
@@ -170,6 +176,11 @@ def assert_partner(client, port, env, work, tag, tokens):
     assert len(history) == 1 and history[0]["previous_values"]["status"] == "completed"
     assert history[0]["new_values"]["status"] == "failed"
     assert {"created", "edited", "updated"} <= history[0].keys()
+    changes = get(f"/files/{correction}/history")
+    assert len(changes) == 1 and changes[0]["kind"] == "corrected"
+    assert changes[0]["previous_values"] == history[0]["previous_values"]
+    assert changes[0]["new_values"] == history[0]["new_values"]
+    assert get(f"/files/{original}/history", params={"limit": 1}) == original_changes
     calls = get("/calls", params={**data_window, "subscriber_id": known_subscriber})
     assert any(row["call_id"] == "same" for row in calls)
     assert all(row["call_id"] != "next-day" for row in calls)
@@ -184,6 +195,8 @@ def assert_partner(client, port, env, work, tag, tokens):
     run("new-validation", extra=("--mode", "revalidate", "--date", day.isoformat()))
     assert len(get(f"/files/{original}")["attempts"]) == 2
     assert get(f"/files/{original}/report", params={"attempt_id": report["attempt_id"]})["rejected"] == 3
+    assert get(f"/files/{original}/history") == []
+    assert get(f"/files/{original}/history", params={"attempt_id": report["attempt_id"], "limit": 1}) == original_changes
     assert len(get("/history", params=data_window)) == 1
     assert {row["call_id"] for row in get("/mart", params=data_window)} == {"partial", "fixable", "tail"}
     run("new-validation", extra=("--mode", "revalidate", "--date", day.isoformat()))

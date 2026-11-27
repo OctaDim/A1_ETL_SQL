@@ -163,8 +163,8 @@ export function Pager({ offset, size, count, onChange }: {
   </div>;
 }
 
-export function Modal({ open, title, onClose, children }: {
-  open: boolean; title: string; onClose: () => void; children: ReactNode;
+export function Modal({ open, title, onClose, className, children }: {
+  open: boolean; title: string; onClose: () => void; className?: string; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -175,7 +175,7 @@ export function Modal({ open, title, onClose, children }: {
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  return <dialog ref={ref} aria-labelledby={titleId} onCancel={(event) => {
+  return <dialog ref={ref} className={className} aria-labelledby={titleId} onCancel={(event) => {
     event.preventDefault();
     onClose();
   }}>
