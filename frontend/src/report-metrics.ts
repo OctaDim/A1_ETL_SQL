@@ -2,8 +2,11 @@ import type { Locale } from "./ui/translations.ts";
 
 type Count = number | null | undefined;
 
-export function isAcceptanceRateError(accepted: Count, rowsRead: Count, state: string) {
-  return state === "partial" || (rowsRead != null && (rowsRead <= 0 || (accepted != null && accepted !== rowsRead)));
+export function acceptanceRateTone(accepted: Count, rowsRead: Count, state: string) {
+  if (state === "partial") {
+    return rowsRead != null && rowsRead > 0 && accepted === rowsRead ? "warning" : "error";
+  }
+  if (rowsRead != null && (rowsRead <= 0 || (accepted != null && accepted !== rowsRead))) return "error";
 }
 
 export function formatAcceptanceRate(accepted: Count, rowsRead: Count, locale: Locale) {

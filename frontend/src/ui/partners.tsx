@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatAcceptanceRate, isAcceptanceRateError } from "../report-metrics";
+import { acceptanceRateTone, formatAcceptanceRate } from "../report-metrics";
 import { apiDateRange, defaultReportDateRange, formatTime, minskDay } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { can, partnerLabel, type Params, type PartnerChoices, type User } from "./client";
@@ -25,11 +25,13 @@ function fileColumns(t: Translate, locale: Locale, onSelect: SelectFile, selecte
     { label: t("Получен"), cell: (row) => <time dateTime={row.received_at}>{formatTime(row.received_at, locale)}</time> },
     { label: t("Статус"), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
     { label: t("ID последней обработки"), numeric: true, cell: (row) => row.latest_attempt ?? "—" },
-    { label: t("Прочитано/Принято"), numeric: true, cell: ({ accepted, rows_read, state }) => (
-      <AttentionValue tone={isAcceptanceRateError(accepted, rows_read, state) ? "error" : undefined}>
-        {formatAcceptanceRate(accepted, rows_read, locale)}
-      </AttentionValue>
-    ) },
+    { label: t("Прочитано/Принято"), numeric: true, cell: ({ accepted, rows_read, state }) => {
+      const value = formatAcceptanceRate(accepted, rows_read, locale);
+      const tone = acceptanceRateTone(accepted, rows_read, state);
+      return tone === "warning"
+        ? <Status value="partial" label={value} />
+        : <AttentionValue tone={tone}>{value}</AttentionValue>;
+    } },
     { label: t("Размер, Б"), numeric: true, cell: (row) => row.byte_count },
   ];
 }

@@ -1225,14 +1225,24 @@ try {
   });
   await login("specialist-a1");
   const partialRow = brokenFile.locator("xpath=ancestor::tr");
-  const partialRate = partialRow.getByRole("cell").nth(shareIndex).locator(".attention-error");
+  const partialBadge = '.status-amber[data-status="partial"]';
+  const partialRate = partialRow.getByRole("cell").nth(shareIndex).locator(partialBadge);
   assert.equal((await partialRate.innerText()).replace(/\s/g, ""), "100%");
+  const badgeStyle = (badge) => badge.evaluate((node) => {
+    const { backgroundColor, color, outlineColor, outlineStyle } = getComputedStyle(node);
+    return { backgroundColor, color, outlineColor, outlineStyle, dot: !!node.querySelector(".status-dot") };
+  });
+  const partialStyle = await badgeStyle(partialRow.locator(".file-status " + partialBadge));
+  assert.deepEqual(await badgeStyle(partialRate), partialStyle);
   await brokenFile.click();
   const completedWarning = report.getByText("Загрузка прервалась. Проверка полученной части завершена.", { exact: true });
   await completedWarning.waitFor();
   await report.locator(".detail-meta").getByText("Обработан частично", { exact: true }).waitFor();
-  const partialCard = report.locator(".metrics .metric-error").filter({ hasText: /^Прочитано\/Принято/ });
-  assert.equal((await partialCard.locator("dd").innerText()).replace(/\s/g, ""), "100%");
+  const partialCard = report.locator(".metrics > div").filter({ hasText: /^Прочитано\/Принято/ });
+  const partialCardRate = partialCard.locator(partialBadge);
+  assert.equal((await partialCardRate.innerText()).replace(/\s/g, ""), "100%");
+  assert.deepEqual(await badgeStyle(partialCardRate), partialStyle);
+  assert.equal(await partialCard.evaluate((card) => card.classList.contains("metric-error")), false);
   const refreshedFile = page.waitForResponse((response) => response.url().endsWith("/api/bff/app/partner-file"));
   await report.getByRole("button", { name: "Обновить статус" }).click();
   assert.equal((await refreshedFile).status(), 200);

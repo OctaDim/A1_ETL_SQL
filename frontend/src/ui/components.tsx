@@ -67,13 +67,13 @@ const statuses: Record<string, [label: string, tone: string]> = {
   upstream_failed: ["Ошибка предыдущего шага", "red"],
 };
 
-export function Status({ value }: { value?: string | null }) {
+export function Status({ value, label }: { value?: string | null; label?: string }) {
   const { t } = useI18n();
   const known = value && Object.hasOwn(statuses, value) ? statuses[value] : undefined;
-  const label = known ? t(known[0]) : value || t("Без статуса");
+  const text = label ?? (known ? t(known[0]) : value || t("Без статуса"));
   const tone = known?.[1] ?? "slate";
   return <span className={"status status-" + tone} data-status={value ?? undefined}>
-    <span className="status-dot" aria-hidden="true" />{label}
+    <span className="status-dot" aria-hidden="true" />{text}
   </span>;
 }
 
