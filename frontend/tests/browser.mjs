@@ -445,6 +445,14 @@ try {
   await partnerPicker.locator("option").nth(1).waitFor({ state: "attached" });
   assert.deepEqual(await partnerPicker.locator("option").allTextContents(), ["local-demo-a", "local-demo-b"]);
   const reportChoices = page.getByRole("group", { name: "Вид отчёта", exact: true });
+  const [partnerField, fromField, toField, choicesBox] = await Promise.all([
+    partnerPicker, page.locator('#panel-etl input[name="from"]:visible'),
+    page.locator('#panel-etl input[name="to"]:visible'), reportChoices,
+  ].map((element) => element.boundingBox()));
+  assert.ok(partnerField.x + partnerField.width < fromField.x && fromField.x + fromField.width < toField.x);
+  const filterBottom = partnerField.y + partnerField.height;
+  assert.ok([fromField, toField].every((field) => Math.abs(field.y + field.height - filterBottom) < 1));
+  assert.ok(Math.abs(choicesBox.x - partnerField.x) < 1 && choicesBox.y < partnerField.y);
   const reportButtons = reportChoices.getByRole("button");
   assert.deepEqual(await reportButtons.allTextContents(), [
     "Файлы", "Попытки и качество", "Успешные записи", "Витрина начислений", "История корректировок",

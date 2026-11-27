@@ -241,23 +241,22 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
       <ErrorNotice error={partners.error} />
       {partners.value && partners.value.partners.length === 0 && <Notice>Партнёры не настроены.</Notice>}
       {partnerId && <>
-        <div className="toolbar report-selectors">
-          <label>Партнёр<select value={partnerId} onChange={(event) => {
+        <fieldset className="report-choices">
+          <legend>Вид отчёта</legend>
+          <div className="actions">
+            {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
+              aria-pressed={item === view} onClick={() => selectReport(item)}>{views[item].title}</button>)}
+          </div>
+        </fieldset>
+        <DateFilter key={view} value={range} scope={{
+          report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,
+        }} beforeDates={
+          <label className="report-partner">Партнёр<select value={partnerId} onChange={(event) => {
             setChosen(event.target.value); setOffset(0); setSelection(undefined);
           }}>
             {partners.value?.partners.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>
-          <fieldset className="report-choices">
-            <legend>Вид отчёта</legend>
-            <div className="actions">
-              {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
-                aria-pressed={item === view} onClick={() => selectReport(item)}>{views[item].title}</button>)}
-            </div>
-          </fieldset>
-        </div>
-        <DateFilter key={view} value={range} scope={{
-          report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,
-        }} hint={view === "history" ? "По дате изменения. Обе даты входят в период." : undefined} onChange={(next, data) => {
+        } hint={view === "history" ? "По дате изменения. Обе даты входят в период." : undefined} onChange={(next, data) => {
           setRange(next); setFilter(String(data.get("reportFilter") ?? "").trim());
           setOffset(0); setSelection(undefined);
         }}>

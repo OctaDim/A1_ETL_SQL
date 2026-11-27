@@ -124,9 +124,10 @@ export function DatePicker({ id, name, label, initial, max = "9999-12-31", requi
   </>;
 }
 
-export function DateFilter({ value, scope, onChange, hint, children }: {
+export function DateFilter({ value, scope, onChange, hint, beforeDates, children }: {
   value: DateRange; scope: CalendarScope;
-  onChange: (next: DateRange, data: FormData) => void; hint?: string; children?: ReactNode;
+  onChange: (next: DateRange, data: FormData) => void;
+  hint?: string; beforeDates?: ReactNode; children?: ReactNode;
 }) {
   const id = useId();
   const [error, setError] = useState("");
@@ -146,6 +147,7 @@ export function DateFilter({ value, scope, onChange, hint, children }: {
 
   return <div className="filter">
     <form className="toolbar" onSubmit={submit} aria-describedby={id}>
+      {beforeDates}
       <div className="date-field">
         <label htmlFor={id + "-from"}>С</label>
         <DatePicker id={id + "-from"} name="from" label="С" initial={value.from} max={MAX_REPORT_END} required getScope={() => scope} />
