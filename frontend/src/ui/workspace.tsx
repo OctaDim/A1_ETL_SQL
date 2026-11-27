@@ -161,7 +161,8 @@ function ServiceLinks({ links, demo }: { links: NonNullable<Session["links"]>; d
     }}>
       <Notice tone="warning">
         <p>В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены.{" "}
-          <strong>Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.</strong></p>
+          <strong>Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.</strong>{" "}
+          Для ещё большей безопасности, отключить режим просмотра Swagger и Redoc.</p>
       </Notice>
       <ErrorNotice error={error} />
       <div className="dialog-actions">
