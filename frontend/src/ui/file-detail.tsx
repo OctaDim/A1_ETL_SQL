@@ -10,7 +10,7 @@ type Money = string;
 
 export type FileRow = {
   file_id: string; filename: string; received_at: string; state: string; byte_count: number;
-  upload_complete: boolean | number; latest_attempt: number | null;
+  upload_complete: boolean | number; latest_attempt: number | null; rejected?: number;
 };
 
 export type AttemptRow = {
@@ -22,6 +22,13 @@ export type AttemptRow = {
 type FileDetails = FileRow & { attempts: AttemptRow[] };
 type Subscriber = { subscriber_id: string; successful_calls: number; duration_sec: number; cost: Money };
 type Rejection = { line_number: number; call_id: string | null; reason: string };
+
+export function FileStatus({ state, rejected = 0 }: { state: string; rejected?: number }) {
+  return <span className="file-status">
+    <Status value={state} />
+    {state === "processed" && rejected > 0 && <Status value="record_errors" />}
+  </span>;
+}
 
 export type CallRow = {
   line_number: number; call_id: string; subscriber_id: string; start_time: string;
@@ -160,7 +167,7 @@ export function FileDetail({ id, partnerId, received, onClose, focusHeading }: {
     {waiting ? <Notice>Файл принят. Регистрация в API ещё выполняется.</Notice> : <ErrorNotice error={detail.error} />}
     {value && <>
       <div className="detail-meta">
-        <Status value={value.state} />
+        <FileStatus state={value.state} rejected={value.rejected} />
         <span>{formatTime(value.received_at)}</span>
         <span>{value.byte_count} Б</span>
         <Timing milliseconds={detail.value?.db_elapsed_ms} />
@@ -177,7 +184,7 @@ export function FileDetail({ id, partnerId, received, onClose, focusHeading }: {
               onClick={() => setAttemptId(row.attempt_id)}>{"№ " + row.attempt_id}</button> },
             { label: "Создана", cell: (row) => formatTime(row.created) },
             { label: "Режим", cell: (row) => <code>{row.mode_name}</code> },
-            { label: "Статус", cell: (row) => <Status value={row.state} /> },
+            { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} /> },
             { label: "Принято", numeric: true, cell: (row) => row.accepted },
             { label: "Отклонено", numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
           ]} />

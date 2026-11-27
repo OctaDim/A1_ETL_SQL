@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { defaultDateRange, formatTime } from "./calendar";
 import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
-import { AttentionValue, DateFilter, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
-import { callColumns, FileDetail, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
+import { AttentionValue, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { DateFilter } from "./date-picker";
+import { callColumns, FileDetail, FileStatus, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
 import { JsonValues } from "./json-values";
 import { useEndpoint, useOperation } from "./query";
 
@@ -62,7 +63,7 @@ function fileColumns(onSelect: (id: string) => void, selected?: string | null): 
       {row.filename}<Icon name="chevron" />
     </button> },
     { label: "Получен", cell: (row) => formatTime(row.received_at) },
-    { label: "Статус", cell: (row) => <Status value={row.state} /> },
+    { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} /> },
     { label: "ID последней обработки", numeric: true, cell: (row) => row.latest_attempt ?? "—" },
     { label: "Размер, Б", numeric: true, cell: (row) => row.byte_count },
   ];
@@ -116,7 +117,8 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
           </button>
         </div>
       </div>
-      <DateFilter value={range} onChange={(next) => { setRange(next); setOffset(0); }} />
+      <DateFilter value={range} scope={{ report: "files", partnerId, revision }}
+        onChange={(next) => { setRange(next); setOffset(0); }} />
       {files.loading && <Notice>Загружаем файлы партнёра…</Notice>}
       <ErrorNotice error={files.error} onRetry={() => setRevision((value) => value + 1)} />
       {files.value && <>
@@ -158,7 +160,7 @@ function reportTable(view: View, rows: ReportRow[], onSelect: (id: string) => vo
           <code className="id">{row.file_id}</code><Icon name="chevron" />
         </button> },
         { label: "Попытка", cell: (row) => row.attempt_id },
-        { label: "Статус", cell: (row) => <Status value={row.state} /> },
+        { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} /> },
         { label: "Прочитано", numeric: true, cell: (row) => row.rows_read },
         { label: "Принято", numeric: true, cell: (row) => row.accepted },
         { label: "Отклонено", numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
@@ -195,6 +197,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
   const [view, setView] = useState<View>("files");
   const [range, setRange] = useState(defaultDateRange);
   const [filter, setFilter] = useState("");
+  const [draftFilter, setDraftFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<string | null>();
@@ -227,17 +230,20 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
             {partners.value?.partners.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>
           <label>Отчёт<select value={view} onChange={(event) => {
-            setView(event.target.value as View); setFilter(""); setOffset(0); setSelection(undefined);
+            setView(event.target.value as View); setFilter(""); setDraftFilter(""); setOffset(0); setSelection(undefined);
           }}>
             {(Object.keys(views) as View[]).map((item) => <option value={item} key={item}>{views[item].title}</option>)}
           </select></label>
         </div>
-        <DateFilter key={view} value={range} onChange={(next, data) => {
+        <DateFilter key={view} value={range} scope={{
+          report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,
+        }} onChange={(next, data) => {
           setRange(next); setFilter(String(data.get("reportFilter") ?? "").trim());
           setOffset(0); setSelection(undefined);
         }}>
           {field && <label>{field === "call_id" ? "ID вызова" : "ID абонента"}
-            <input type="search" name="reportFilter" maxLength={128} />
+            <input type="search" name="reportFilter" value={draftFilter}
+              onChange={(event) => setDraftFilter(event.target.value)} maxLength={128} />
           </label>}
         </DateFilter>
         {report.loading && <Notice>Загружаем отчёт…</Notice>}

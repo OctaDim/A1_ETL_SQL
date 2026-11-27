@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { defaultDateRange } from "./calendar";
 import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
 import { AttentionValue, ErrorNotice, Icon, Notice, Timing } from "./components";
+import { DatePicker, type CalendarReport, type CalendarScope } from "./date-picker";
 import { JsonValues } from "./json-values";
 import { useEndpoint } from "./query";
 
@@ -44,6 +45,14 @@ const permissions: Record<string, string> = {
   unavailable: "Задайте политику доступа к операции",
 };
 
+const periodReports: Record<string, CalendarReport> = {
+  "partner-files": "files",
+  "partner-file-reports": "attempts",
+  "partner-calls": "calls",
+  "partner-mart": "mart",
+  "partner-history": "history",
+};
+
 export function Catalog({ user, demo, onLogin }: { user: User | null; demo: boolean; onLogin: () => void }) {
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
@@ -81,7 +90,8 @@ export function Catalog({ user, demo, onLogin }: { user: User | null; demo: bool
   </div>;
 }
 
-function ParameterInput({ parameter }: { parameter: Parameter }) {
+function ParameterInput({ parameter, getScope }: { parameter: Parameter; getScope?: () => CalendarScope | undefined }) {
+  const id = useId();
   const schema = parameter.schema?.anyOf?.find(({ type }) => type !== "null") ?? parameter.schema;
   const values = schema?.enum ?? (schema?.type === "boolean" ? [true, false] : null);
   const defaults = defaultDateRange();
@@ -90,8 +100,15 @@ function ParameterInput({ parameter }: { parameter: Parameter }) {
       String(schema.default) : "";
   const type = schema?.format === "date" ? "date" :
     schema?.type === "integer" || schema?.type === "number" ? "number" : "text";
+  const label = <span><code>{parameter.name}</code>{parameter.required && <span className="required"> обязателен</span>}</span>;
+  if (type === "date" && getScope) return <div className="catalog-date-field">
+    <label htmlFor={id}>{label}</label>
+    <DatePicker id={id} name={parameter.name} label={parameter.name} initial={defaultValue}
+      required={parameter.required} getScope={getScope} />
+    {parameter.description && <small>{parameter.description}</small>}
+  </div>;
   return <label>
-    <span><code>{parameter.name}</code>{parameter.required && <span className="required"> обязателен</span>}</span>
+    {label}
     {values ? <select name={parameter.name} required={parameter.required} defaultValue={defaultValue}>
       <option value="">Выберите значение</option>
       {values.map((value) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}
@@ -109,6 +126,7 @@ function OperationView({ operation, user, demo, onLogin }: {
   const [result, setResult] = useState<AppResult<unknown>>();
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const binaryUpload = operation.id === "partner-upload";
   const uploadForPartner = binaryUpload && can(user, "partner.upload_all");
   const partnerField = uploadForPartner ? "X-A1-Upload-Partner" : "partnerId";
@@ -118,6 +136,23 @@ function OperationView({ operation, user, demo, onLogin }: {
   const partners = useEndpoint<PartnerChoices>("partners", { enabled: selectPartner });
   const choices = uploadForPartner ? partners.value?.uploadPartners : partners.value?.partners;
   const fields = operation.parameters.filter((item) => item.in === "path" || item.in === "query");
+  const calendarReport = periodReports[operation.id];
+  const withCalendar = calendarReport !== undefined || operation.id === "partner-available-days";
+
+  function calendarScope(): CalendarScope | undefined {
+    if (!formRef.current) return undefined;
+    const form = new FormData(formRef.current);
+    const report = calendarReport ?? Object.values(periodReports).find((name) => name === form.get("report"));
+    if (!report) return undefined;
+    const partnerId = String(form.get(partnerField) ?? "");
+    if (selectPartner && !partnerId) return undefined;
+    const filters: Params = {};
+    for (const name of ["subscriber_id", "call_id", "file_id"]) {
+      const value = String(form.get(name) ?? "").trim();
+      if (value) filters[name] = value;
+    }
+    return { report, partnerId: partnerId || undefined, filters };
+  }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -181,9 +216,10 @@ function OperationView({ operation, user, demo, onLogin }: {
     </section>
     <section className="surface">
       <div className="surface-head"><h2>Выполнить запрос</h2></div>
-      {operation.allowed ? <form onSubmit={(event) => void send(event)}>
+      {operation.allowed ? <form ref={formRef} onSubmit={(event) => void send(event)}>
         <div className="toolbar catalog-fields">
-          {fields.map((parameter) => <ParameterInput key={parameter.in + ":" + parameter.name} parameter={parameter} />)}
+          {fields.map((parameter) => <ParameterInput key={parameter.in + ":" + parameter.name} parameter={parameter}
+            getScope={withCalendar ? calendarScope : undefined} />)}
           {selectPartner && <label><code>{partnerField}</code><select name={partnerField} required>
             <option value="">Выберите партнёра</option>
             {choices?.map((id) => <option key={id} value={id}>{partnerLabel(id, demo)}</option>)}

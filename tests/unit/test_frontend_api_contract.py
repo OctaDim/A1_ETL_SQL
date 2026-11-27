@@ -61,6 +61,39 @@ def test_partner_identity_is_confirmed_only_for_the_requested_scope(secured_api)
     assert selected == ["buyer-a", "buyer-a"]
 
 
+@pytest.mark.parametrize(("report", "filter_name", "date_column"), [
+    ("files", None, "received_at"),
+    ("attempts", "file_id", "received_at"),
+    ("calls", "subscriber_id", "start_time"),
+    ("mart", "subscriber_id", "start_time"),
+    ("history", "call_id", "start_time"),
+])
+def test_available_days_uses_report_scope_and_bound_filters(secured_api, monkeypatch, report, filter_name, date_column):
+    client, _, _ = secured_api
+    captured = []
+
+    def select(pool, statement, **binds):
+        captured.append((statement, binds))
+        return [{"data_day": "2026-11-02"}], 3.0
+
+    monkeypatch.setattr(REPORTS, "select", select)
+    path = "/api/v1/partner/available-days"
+    params = {"from": "2026-11-01", "to": "2026-12-01", "report": report}
+    if filter_name:
+        params[filter_name] = "f" * 32 if filter_name == "file_id" else "example-filter"
+    assert client.get(path, params=params, headers={"X-A1-Expected-Partner": "buyer-b"}).status_code == 403
+    assert client.get(path, params={**params, "to": "2027-01-01"}).status_code == 422
+    response = client.get(path, params=params, headers={"X-A1-Expected-Partner": "buyer-a"})
+    assert response.json() == {"data": ["2026-11-02"], "db_elapsed_ms": 3.0}
+    assert response.headers["X-A1-Partner"] == "buyer-a"
+    [(statement, binds)] = captured
+    assert "Europe/Minsk" in statement and date_column in statement
+    assert binds["partner_id"] == "buyer-a"
+    assert binds["date_from"].isoformat() == "2026-10-31T21:00:00"
+    if filter_name:
+        assert binds[filter_name] == params[filter_name] and params[filter_name] not in statement
+
+
 def test_upload_health_checks_scope_and_storage_without_creating_an_upload(secured_api, monkeypatch):
     client, _, inbox = secured_api
     monkeypatch.setattr(ROUTES, "select", lambda *_: ([{"ready": 1}], 2.0))

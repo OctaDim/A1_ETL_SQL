@@ -270,7 +270,11 @@ input::file-selector-button {
 }
 .toolbar, .upload-form { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; margin-block-end: .65rem; }
 .toolbar label { flex: 0 1 12rem; }
-.filter .date-field { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .4rem; }
+.filter .date-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .4rem; }
+.date-field, .catalog-date-field { flex: 0 1 12rem; min-width: 0; }
+.catalog-date-field { display: grid; gap: .28rem; }
+.calendar-input input::-webkit-calendar-picker-indicator { display: none; }
+.calendar-input input { cursor: pointer; }
 .upload-form label { flex: 1 1 16rem; }
 .filter, .report-selectors { margin-block-end: .95rem; }
 .report-selectors label { flex-basis: 15rem; }
@@ -316,6 +320,7 @@ input::file-selector-button {
 .status-blue { background: var(--blue-wash); color: var(--blue); }
 .status-red { background: var(--red-wash); color: var(--red); outline: 1px solid #dca8a3; outline-offset: -1px; font-weight: 750; }
 .status-slate { background: #edf1f2; color: #40565e; }
+.file-status { display: inline-flex; align-items: center; gap: .35rem; }
 
 .table-scroll { overflow: auto; width: 100%; max-block-size: var(--table-window-height, none); border: 1px solid var(--border); border-radius: .38rem; }
 table { width: 100%; border-collapse: collapse; font-size: .88rem; }
@@ -434,6 +439,38 @@ dialog h2 { margin-bottom: .8rem; }
 .dialog-form { display: grid; gap: .8rem; }
 .dialog-actions { margin-block-start: .85rem; justify-content: flex-end; }
 .dialog-form .dialog-actions { margin-block-start: 0; }
+.calendar-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  inline-size: min(18rem, calc(100vw - 1rem));
+  max-block-size: calc(100vh - 1rem);
+  overflow: auto;
+  padding: .75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 .35rem 1rem #10232724;
+}
+.calendar-month { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-block-end: .6rem; }
+.calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .25rem; text-align: center; }
+.calendar-weekday { color: var(--muted); font-size: .76rem; }
+.calendar-day {
+  min-block-size: 2.1rem;
+  padding: .15rem;
+  border: 1px solid transparent;
+  border-radius: .35rem;
+  color: var(--ink);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+.calendar-day:hover { border-color: var(--border-strong); }
+.calendar-day.has-data, .calendar-swatch { background: var(--primary-wash); color: var(--primary); font-weight: 700; }
+.calendar-day[aria-pressed="true"] { border-color: var(--primary); }
+.calendar-day[aria-current="date"] { text-decoration: underline; text-underline-offset: .2em; }
+.calendar-legend { display: flex; align-items: center; gap: .4rem; margin-block-start: .7rem; }
+.calendar-swatch { inline-size: 1em; block-size: 1em; border-radius: .2rem; }
 
 @media (max-width: 52rem) {
   .catalog-layout { grid-template-columns: minmax(0, 1fr); }
@@ -449,6 +486,7 @@ dialog h2 { margin-bottom: .8rem; }
   .workspace { padding-block-start: 1.25rem; }
   .workspace-tabs button, .workspace-links :is(a, button) { padding-inline: .55rem; font-size: .85rem; }
   .toolbar label { flex: 1 1 8rem; }
+  .date-field, .catalog-date-field { flex: 1 1 9rem; }
   .upload-form button { width: 100%; }
   .table-scroll table { min-width: 23rem; }
   .surface-head { margin-block-end: .75rem; }

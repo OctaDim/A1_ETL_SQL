@@ -1,7 +1,7 @@
 """Read partner-scoped file reports and the charge mart with bound parameters."""
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
@@ -18,29 +18,33 @@ Offset = Annotated[int, Query(ge=0)]
 Subscriber = Annotated[str | None, Query(max_length=128)]
 
 PAGINATION = " OFFSET :offset ROWS FETCH NEXT :row_limit ROWS ONLY"
+FILES_SOURCE = " FROM etl_test.partner_etl_files f"
+FILES_SCOPE = " WHERE f.partner_id = :partner_id"
 FILES = """
     SELECT f.file_id, f.filename, f.received_at, f.checksum, f.byte_count, f.upload_complete,
-           f.state, f.latest_attempt, f.created, f.updated
-    FROM etl_test.partner_etl_files f
-    WHERE f.partner_id = :partner_id
-"""
-FILES_PERIOD = FILES + """
+           f.state, f.latest_attempt, f.created, f.updated, COALESCE(latest.rejected, 0) AS rejected
+""" + FILES_SOURCE + """
+    LEFT JOIN etl_test.partner_etl_attempts latest ON latest.id = f.latest_attempt AND latest.file_id = f.file_id
+""" + FILES_SCOPE
+RECEIVED_IN_PERIOD = """
     AND f.received_at >= :date_from AND f.received_at < :date_to
 """
+FILES_PERIOD = FILES + RECEIVED_IN_PERIOD
 FILE_ORDERS = {
     "oldest": " ORDER BY f.received_at, f.file_id",
     "newest": " ORDER BY f.received_at DESC, f.file_id DESC",
 }
-ATTEMPTS = """
-    SELECT a.id AS attempt_id, a.file_id, a.mode_name, a.state, a.rows_read, a.accepted, a.rejected,
-           a.changed, a.file_error, a.duplicate_of, a.created, a.updated
+ATTEMPT_SOURCE = """
     FROM etl_test.partner_etl_attempts a
     JOIN etl_test.partner_etl_files f ON f.file_id = a.file_id
     WHERE f.partner_id = :partner_id
 """
-ATTEMPTS_PERIOD = ATTEMPTS + """
-    AND f.received_at >= :date_from AND f.received_at < :date_to
-    AND f.latest_attempt = a.id
+ATTEMPTS = """
+    SELECT a.id AS attempt_id, a.file_id, a.mode_name, a.state, a.rows_read, a.accepted, a.rejected,
+           a.changed, a.file_error, a.duplicate_of, a.created, a.updated
+""" + ATTEMPT_SOURCE
+LATEST_IN_PERIOD = RECEIVED_IN_PERIOD + " AND f.latest_attempt = a.id"
+ATTEMPTS_PERIOD = ATTEMPTS + LATEST_IN_PERIOD + """
     ORDER BY f.received_at, f.file_id
 """ + PAGINATION
 REASONS = """
@@ -76,8 +80,7 @@ ACCEPTED_PERIOD = """
     WHERE f.partner_id = :partner_id AND r.status = :status AND f.state <> 'duplicate'
       AND r.start_time >= :date_from AND r.start_time < :date_to
       AND (:subscriber_id IS NULL OR r.subscriber_id = :subscriber_id)
-    ORDER BY r.start_time, f.file_id, r.line_number
-""" + PAGINATION
+"""
 MART = """
     SELECT c.id, c.call_id, c.subscriber_id, c.start_time, c.duration_sec, c.cost, c.status,
            c.source_file, c.created, c.updated
@@ -85,8 +88,7 @@ MART = """
     WHERE c.partner_id = :partner_id AND c.status = :status
       AND c.start_time >= :date_from AND c.start_time < :date_to
       AND (:subscriber_id IS NULL OR c.subscriber_id = :subscriber_id)
-    ORDER BY c.start_time, c.id
-""" + PAGINATION
+"""
 HISTORY = """
     SELECT h.id, c.id AS call_row_id, c.call_id, h.source_file, h.start_time, h.previous_values,
            h.new_values, h.created, h.edited, h.updated, c.created AS call_created
@@ -95,8 +97,16 @@ HISTORY = """
     WHERE c.partner_id = :partner_id
       AND h.start_time >= :date_from AND h.start_time < :date_to
       AND (:call_id IS NULL OR c.call_id = :call_id)
-    ORDER BY h.start_time, h.id
-""" + PAGINATION
+"""
+
+AVAILABILITY = {
+    "files": ("received_at", "SELECT f.received_at" + FILES_SOURCE + FILES_SCOPE + RECEIVED_IN_PERIOD, ()),
+    "attempts": ("received_at", "SELECT f.received_at " + ATTEMPT_SOURCE + LATEST_IN_PERIOD
+                 + " AND (:file_id IS NULL OR f.file_id = :file_id)", ("file_id",)),
+    "calls": ("start_time", ACCEPTED_PERIOD, ("subscriber_id", "status")),
+    "mart": ("start_time", MART, ("subscriber_id", "status")),
+    "history": ("start_time", HISTORY, ("call_id",)),
+}
 
 
 def period(
@@ -136,6 +146,29 @@ class Reader:
 PartnerRead = Annotated[Reader, Depends(Reader)]
 
 
+@router.get("/available-days")
+def available_days(
+    reader: PartnerRead, window: Window, report: Literal["files", "attempts", "calls", "mart", "history"],
+    subscriber_id: Subscriber = None,
+    call_id: Annotated[str | None, Query(max_length=128)] = None,
+    file_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+):
+    """Return the Minsk dates with at least one matching row in a calendar month."""
+    if window["date_to"] - window["date_from"] > timedelta(days=32):
+        raise HTTPException(422, "Availability period exceeds one month")
+    column, matching_rows, filters = AVAILABILITY[report]
+    values = {"subscriber_id": subscriber_id, "call_id": call_id, "file_id": file_id, "status": "completed"}
+    rows = reader.scoped(f"""
+        SELECT DISTINCT TO_CHAR(
+            FROM_TZ(CAST(report_rows.{column} AS TIMESTAMP), 'UTC') AT TIME ZONE 'Europe/Minsk',
+            'YYYY-MM-DD'
+        ) AS data_day
+        FROM ({matching_rows}) report_rows
+        ORDER BY data_day
+    """, **window, **{key: values[key] for key in filters})
+    return response([row["data_day"] for row in rows], reader.elapsed)
+
+
 @router.get("/files")
 def list_files(
     reader: PartnerRead, window: Window, limit: Limit = 100, offset: Offset = 0,
@@ -170,10 +203,7 @@ def list_file_reports(
     if file_id is None:
         rows = reader.scoped(ATTEMPTS_PERIOD, **window, row_limit=limit, offset=offset)
         return response(rows, reader.elapsed)
-    attempts = reader.scoped(ATTEMPTS + """
-        AND f.file_id = :file_id AND f.latest_attempt = a.id
-        AND f.received_at >= :date_from AND f.received_at < :date_to
-    """, file_id=file_id, **window)
+    attempts = reader.scoped(ATTEMPTS + LATEST_IN_PERIOD + " AND f.file_id = :file_id", file_id=file_id, **window)
     if not attempts:
         raise HTTPException(404, "File processing report not found in the selected period")
     return detailed_report(reader, attempts[0], limit, summary_offset, rejection_offset)
@@ -229,7 +259,8 @@ def successful_calls(
     reader: PartnerRead, window: Window, subscriber_id: Subscriber = None,
     limit: Limit = 100, offset: Offset = 0,
 ):
-    rows = reader.scoped(ACCEPTED_PERIOD, **window, subscriber_id=subscriber_id,
+    rows = reader.scoped(ACCEPTED_PERIOD + " ORDER BY start_time, file_id, line_number" + PAGINATION,
+                         **window, subscriber_id=subscriber_id,
                          status="completed", row_limit=limit, offset=offset)
     return response(rows, reader.elapsed)
 
@@ -239,7 +270,7 @@ def mart(
     reader: PartnerRead, window: Window, subscriber_id: Subscriber = None,
     limit: Limit = 100, offset: Offset = 0,
 ):
-    rows = reader.scoped(MART, **window, subscriber_id=subscriber_id,
+    rows = reader.scoped(MART + " ORDER BY start_time, id" + PAGINATION, **window, subscriber_id=subscriber_id,
                          status="completed", row_limit=limit, offset=offset)
     return response(rows, reader.elapsed)
 
@@ -249,7 +280,8 @@ def history(
     reader: PartnerRead, window: Window, call_id: Annotated[str | None, Query(max_length=128)] = None,
     limit: Limit = 100, offset: Offset = 0,
 ):
-    rows = reader.scoped(HISTORY, **window, call_id=call_id, row_limit=limit, offset=offset)
+    rows = reader.scoped(HISTORY + " ORDER BY start_time, id" + PAGINATION,
+                         **window, call_id=call_id, row_limit=limit, offset=offset)
     for row in rows:
         for column in ("previous_values", "new_values"):
             row[column] = json.loads(row[column])

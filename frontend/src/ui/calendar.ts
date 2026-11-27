@@ -15,9 +15,48 @@ const timestamp = new Intl.DateTimeFormat("ru-BY", {
   timeStyle: "short",
 });
 
-export function defaultDateRange(now = new Date()): DateRange {
+export function minskDay(now = new Date()): string {
   const parts = Object.fromEntries(calendar.formatToParts(now).map(({ type, value }) => [type, value]));
-  const localDay = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
+  return parts.year.padStart(4, "0") + "-" + parts.month + "-" + parts.day;
+}
+
+function utcDate(day: string) {
+  return new Date(day + "T00:00:00Z");
+}
+
+export function monthStart(day: string) {
+  return ((/^\d{4}-\d{2}-\d{2}$/.test(day) ? day : minskDay()).slice(0, 7)) + "-01";
+}
+
+export function moveMonth(month: string, amount: -1 | 1) {
+  const date = utcDate(month);
+  date.setUTCMonth(date.getUTCMonth() + amount);
+  if (date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+export function calendarMonth(month: string) {
+  const start = utcDate(month);
+  const last = utcDate(month);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  const dates = Array.from({ length: last.getUTCDate() }, (_, index) =>
+    month.slice(0, 8) + String(index + 1).padStart(2, "0"));
+  return { dates, leading: (start.getUTCDay() + 6) % 7, to: moveMonth(month, 1) ?? "9999-12-31" };
+}
+
+const monthName = new Intl.DateTimeFormat("ru-BY", { month: "long", year: "numeric", timeZone: "UTC" });
+const dayName = new Intl.DateTimeFormat("ru-BY", { dateStyle: "full", timeZone: "UTC" });
+
+export function monthTitle(month: string) {
+  return monthName.format(utcDate(month));
+}
+
+export function dayTitle(day: string) {
+  return dayName.format(utcDate(day));
+}
+
+export function defaultDateRange(now = new Date()): DateRange {
+  const localDay = utcDate(minskDay(now));
   const offset = (days: number) => {
     const date = new Date(localDay);
     date.setUTCDate(date.getUTCDate() + days);

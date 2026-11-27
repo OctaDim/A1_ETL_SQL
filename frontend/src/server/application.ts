@@ -49,7 +49,7 @@ const PARTNER_FILES = "/api/v1/partner/files";
 const SAMPLE_ID = "0123456789abcdef0123456789abcdef";
 const SAMPLE_PERIOD = { from: "2026-01-01", to: "2026-01-02" };
 const PERIOD_UPLOAD_PROBE = "?from=2000-01-01&to=2000-01-02&limit=1";
-const FILE_METADATA = { file_id: SAMPLE_ID, filename: "calls.csv", state: "processed" };
+const FILE_METADATA = { file_id: SAMPLE_ID, filename: "calls.csv", state: "processed", rejected: 0 };
 const ATTEMPT = { attempt_id: 1, accepted: 1, rejected: 0 };
 const CALL = { call_id: "call-1", subscriber_id: "subscriber-1", duration_sec: 60, cost: "1.20" };
 const FILE_REPORT = { ...ATTEMPT, subscriber_summary: [], reasons: {}, rejections: [] };
@@ -85,6 +85,9 @@ const operations: Record<string, Operation> = {
   "partner-files": { method: "GET", path: PARTNER_FILES,
     title: "Файлы партнёра", access: "read", outcome: "Список зарегистрированных файлов за период.",
     sample: [FILE_METADATA] },
+  "partner-available-days": { method: "GET", path: "/api/v1/partner/available-days",
+    title: "Дни с данными", access: "read", outcome: "Даты Europe/Minsk, на которые приходится хотя бы одна запись отчёта.",
+    sample: [SAMPLE_PERIOD.from] },
   "partner-file": { method: "GET", path: PARTNER_FILES + "/{file_id}",
     title: "Карточка файла", access: "read", outcome: "Метаданные файла и попытки обработки.",
     sample: { ...FILE_METADATA, attempts: [ATTEMPT] } },
@@ -180,6 +183,7 @@ function exampleFor(id: string, operation: Operation, parameters: ApiParameter[]
       + target + ' -H "X-Filename-UTF8: calls.csv" --data-binary @calls.csv ' + url;
   }
   const params: Record<string, string> = {};
+  if (id === "partner-available-days") params.report = "files";
   for (const parameter of parameters) {
     if (parameter.in === "path" && parameter.name === "file_id") params.file_id = SAMPLE_ID;
     if (parameter.in === "query" && parameter.required && Object.hasOwn(SAMPLE_PERIOD, parameter.name)) {

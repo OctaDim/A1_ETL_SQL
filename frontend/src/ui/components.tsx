@@ -1,5 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { type DateRange, TIME_ZONE } from "./calendar";
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { BrowserError } from "./client";
 
 type IconName = "files" | "report" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "out" | "chevron" | "refresh" | "arrow";
@@ -58,6 +57,7 @@ const statuses: Record<string, [label: string, tone: string]> = {
   skipped: ["Пропущено", "slate"],
   removed: ["Удалено", "slate"],
   invalid: ["Ошибка в файле", "red"],
+  record_errors: ["Ошибки записей", "red"],
   failed: ["Ошибка", "red"],
   upstream_failed: ["Ошибка предыдущего шага", "red"],
 };
@@ -158,37 +158,6 @@ export function Pager({ offset, size, count, onChange }: {
       onClick={() => onChange(Math.max(0, offset - size))}>Назад</button>
     <button className="button small secondary" type="button" disabled={count < size}
       onClick={() => onChange(offset + size)}>Далее</button>
-  </div>;
-}
-
-export function DateFilter({ value, onChange, children }: {
-  value: DateRange;
-  onChange: (next: DateRange, data: FormData) => void;
-  children?: ReactNode;
-}) {
-  const id = useId();
-  const [draft, setDraft] = useState(value);
-  const [error, setError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (draft.to <= draft.from) {
-      setError("Конец периода должен быть позже начала.");
-      return;
-    }
-    setError("");
-    onChange(draft, new FormData(event.currentTarget));
-  }
-  return <div className="filter">
-    <form className="toolbar" onSubmit={submit} aria-describedby={id}>
-      <label className="date-field"><span>С</span><input type="date" required name="from" value={draft.from}
-        onChange={(event) => setDraft({ ...draft, from: event.target.value })} /></label>
-      <label className="date-field"><span>До</span><input type="date" required name="to" value={draft.to}
-        onChange={(event) => setDraft({ ...draft, to: event.target.value })} /></label>
-      {children}
-      <button className="button secondary" type="submit">Применить</button>
-    </form>
-    <p className="hint" id={id}>{TIME_ZONE} · Дата окончания не входит в период.</p>
-    {error && <Notice tone="error">{error}</Notice>}
   </div>;
 }
 

@@ -163,6 +163,23 @@ try {
   await login("partner-111", true);
   assert.equal((await (await page.request.get(bff + "session")).json()).links, null);
   assert.equal(await page.locator("#panel-partners .context-code").innerText(), "local-demo-a");
+  const calendarToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Minsk", dateStyle: "short" }).format(new Date());
+  const uploadFrom = page.locator('#panel-partners input[name="from"]');
+  await uploadFrom.fill(calendarToday);
+  await uploadFrom.click();
+  const datesDialog = page.getByRole("dialog", { name: "Календарь — С", exact: true });
+  assert.equal(await datesDialog.getAttribute("popover"), "auto");
+  const markedDay = datesDialog.locator(".calendar-day.has-data").first();
+  await markedDay.waitFor();
+  assert.match(await markedDay.getAttribute("aria-label"), /есть данные/);
+  assert.notEqual(await markedDay.evaluate((day) => getComputedStyle(day).backgroundColor),
+    await datesDialog.locator(".calendar-day:not(.has-data)").first().evaluate((day) => getComputedStyle(day).backgroundColor));
+  await datesDialog.getByRole("button", { name: "Следующий месяц" }).click();
+  await datesDialog.getByText("За этот месяц данных нет.", { exact: true }).waitFor();
+  assert.equal(await datesDialog.locator(".calendar-day.has-data").count(), 0);
+  assert.ok(await datesDialog.locator(".calendar-day").first().isEnabled());
+  await page.keyboard.press("Escape");
+  await datesDialog.waitFor({ state: "hidden" });
   await page.reload();
   await page.locator("header").getByText("local-demo-a", { exact: true }).waitFor();
   assert.equal(await page.locator("#tab-demo, #panel-demo").count(), 0);
@@ -320,6 +337,13 @@ try {
   assert.equal(await page.locator('label:has(input[name="offset"]) code').innerText(), "offset");
   await catalogPicker.selectOption({ label: "local-demo-a" });
   assert.equal(await catalogPicker.inputValue(), "local-demo");
+  const apiFrom = page.locator('#panel-catalog input[name="from"]');
+  await apiFrom.fill(calendarToday);
+  await apiFrom.click();
+  const apiDates = page.getByRole("dialog", { name: "Календарь — from", exact: true });
+  await apiDates.locator(".calendar-day.has-data").first().waitFor();
+  await page.keyboard.press("Escape");
+  await apiDates.waitFor({ state: "hidden" });
   await page.locator(".operation-list").getByText("Загрузить файл партнёра", { exact: true }).click();
   assert.equal(await page.locator('label:has(select[name="X-A1-Upload-Partner"]) code').innerText(), "X-A1-Upload-Partner");
   assert.equal(await page.locator('label:has(input[type="file"][name="body"]) code').innerText(), "body");
@@ -369,7 +393,7 @@ try {
   for (const field of ["from", "to"]) {
     const date = page.locator(`#panel-etl input[type="date"][name="${field}"]`);
     assert.ok(await date.evaluate((input) =>
-      input.getBoundingClientRect().left > input.previousElementSibling.getBoundingClientRect().right));
+      input.getBoundingClientRect().left > input.labels[0].getBoundingClientRect().right));
   }
   const reportPicker = page.locator(".report-selectors select").first();
   await reportPicker.locator("option").nth(1).waitFor({ state: "attached" });
@@ -483,6 +507,18 @@ try {
   assert.deepEqual(await journal.locator(".attention-warning").allTextContents(), ["Airflow запланировал повтор шага."]);
   await page.unroute(logPreview);
 
+  stage = "календарь успешных звонков учитывает введённый ID абонента";
+  await sections.getByRole("button", { name: "Отчёты по файлам партнёров", exact: true }).click();
+  await page.locator(".report-selectors select").nth(1).selectOption("calls");
+  await page.locator('input[name="reportFilter"]').fill(subscriber);
+  const callFrom = page.locator('#panel-etl input[name="from"]');
+  await callFrom.fill("2026-11-15");
+  await callFrom.click();
+  await datesDialog.locator(".calendar-day.has-data").first().waitFor();
+  assert.deepEqual(await datesDialog.locator(".calendar-day.has-data").allTextContents(), ["1"]);
+  await datesDialog.locator(".calendar-day.has-data").click();
+  assert.equal(await callFrom.inputValue(), "2026-11-01");
+
   stage = "отчёт по файлу после ETL";
   await login("partner-111");
   const uploads = page.getByRole("table", { name: "Загрузки партнёра" });
@@ -494,8 +530,12 @@ try {
     await next.click();
     await page.getByText(new RegExp(`^Строки ${nextPage * 20 + 1}–`)).waitFor();
   }
+  const uploadedRow = uploadedFile.locator("xpath=ancestor::tr");
+  assert.equal(await uploadedRow.locator(".file-status .status-green").innerText(), "Обработан");
+  assert.equal(await uploadedRow.locator(".file-status .status-red").innerText(), "Ошибки записей");
   await uploadedFile.click();
   await report.getByRole("heading", { name: "Качество данных" }).waitFor();
+  assert.deepEqual(await report.locator(".detail-meta .file-status .status").allTextContents(), ["Обработан", "Ошибки записей"]);
   await report.getByRole("table", { name: "Принятые записи" }).getByText(firstCall, { exact: true }).waitFor();
   const rejections = report.getByRole("table", { name: "Отклонённые строки" });
   await rejections.waitFor();
