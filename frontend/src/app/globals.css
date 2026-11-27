@@ -416,7 +416,7 @@ td .file-link { min-inline-size: 10rem; }
 .pager span { margin-inline-end: .25rem; color: var(--muted); font-size: .83rem; }
 .file-report { margin-block-start: 1rem; padding-block-start: .5rem; border-block-start: 1px solid var(--border); }
 .file-report > h3 { margin-block-start: 1rem; }
-.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .65rem; margin-block: 0 1rem; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr)); gap: .65rem; margin-block: 0 1rem; }
 .metrics > div {
   display: grid;
   grid-template-rows: 1fr auto;

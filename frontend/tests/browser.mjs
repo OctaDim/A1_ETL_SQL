@@ -843,6 +843,10 @@ try {
   await uploadRow(invalidName).getByText("Ошибка файла", { exact: true }).waitFor();
   await partnerList.getByRole("row").filter({ hasText: filename }).getByText("Обработан", { exact: true }).waitFor();
   await partnerList.getByRole("row").filter({ hasText: invalidName }).getByText("Ошибка файла", { exact: true }).waitFor();
+  await uploadRow(invalidName).getByRole("button", { name: "Отчет по файлу", exact: true }).click();
+  const emptyShare = uploadedReport.locator(".metrics > div").filter({ hasText: "Доля принятых" }).locator("dd");
+  await emptyShare.waitFor();
+  assert.equal(await emptyShare.innerText(), "—");
   assert.equal(await partnerFrom.inputValue(), russianDate(startDay));
   assert.equal(await partnerTo.inputValue(), russianDate(endDay));
   await partnerObserver.close();
@@ -1070,6 +1074,10 @@ try {
   assert.equal(await addedMetric.locator("dd").innerText(), "1");
   assert.equal(await correctedMetric.locator("dd").innerText(), "0");
   const acceptedMetric = report.locator(".metrics > div").filter({ hasText: /^Принято/ });
+  const acceptedShare = report.locator(".metrics > div").filter({ hasText: "Доля принятых" }).locator("dd");
+  assert.deepEqual((await report.locator(".metrics dt").allTextContents()).slice(0, 3),
+    ["Прочитано строк", "Принято", "Доля принятых"]);
+  assert.equal((await acceptedShare.innerText()).replace(/\s/g, ""), "50%");
   assert.equal(await addedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor),
     await acceptedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor));
   assert.equal(await correctedMetric.evaluate((metric) => metric.classList.contains("metric-info")), false);
@@ -1079,7 +1087,7 @@ try {
     button.getBoundingClientRect().height > Number.parseFloat(getComputedStyle(button).lineHeight)));
   const counterBottoms = await report.locator(".metrics dd").evaluateAll((counts) =>
     counts.map((count) => count.getBoundingClientRect().bottom));
-  assert.equal(counterBottoms.length, 5);
+  assert.equal(counterBottoms.length, 6);
   assert.ok(Math.max(...counterBottoms) - Math.min(...counterBottoms) < 1);
   await page.setViewportSize(viewportSize);
   const addedCount = addedMetric.locator("dd");
@@ -1132,7 +1140,9 @@ try {
   await page.route(matchReport, async (route, request) => {
     await refreshGate;
     if (new URL(request.url()).pathname === bff + "app/partner-file-report") {
-      await route.fulfill({ json: { ...qualityResponse, data: { ...payload, changed: 1, added: 0, corrected: 1 } } });
+      await route.fulfill({ json: {
+        ...qualityResponse, data: { ...payload, rows_read: 3, accepted: 2, changed: 1, added: 0, corrected: 1 },
+      } });
     } else {
       await route.continue();
     }
@@ -1154,6 +1164,7 @@ try {
   }
   const unchangedMetric = addedMetric.filter({ has: page.getByText("0", { exact: true }) });
   await unchangedMetric.waitFor();
+  assert.equal((await acceptedShare.innerText()).replace(/\s/g, ""), "66,67%");
   assert.equal(await unchangedMetric.evaluate((metric) => metric.classList.contains("metric-info")), false);
   assert.equal(await correctedMetric.locator("dd").innerText(), "1");
   assert.equal(await correctedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor), "rgb(234, 242, 251)");
@@ -1241,6 +1252,7 @@ try {
   const fileReportEnglish = englishPartners.getByRole("region", { name: "File report", exact: true });
   await fileReportEnglish.getByRole("heading", { name: filename, exact: true }).waitFor();
   await fileReportEnglish.getByRole("heading", { name: "Data quality", exact: true }).waitFor();
+  assert.equal(await fileReportEnglish.locator(".metrics > div").filter({ hasText: "Acceptance rate" }).locator("dd").innerText(), "50%");
   assert.match(await fileReportEnglish.locator(".detail-meta").innerText(), /\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b/);
   await fileReportEnglish.getByText("Negative duration", { exact: true }).first().waitFor();
   await page.getByRole("tab", { name: "API", exact: true }).click();

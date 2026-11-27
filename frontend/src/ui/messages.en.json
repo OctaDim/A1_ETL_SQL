@@ -228,6 +228,7 @@
   "Загружаем отчёт о качестве…": "Loading data quality report…",
   "Качество данных": "Data quality",
   "Прочитано строк": "Rows read",
+  "Доля принятых": "Acceptance rate",
   "Добавлено начислений": "Charges added",
   "Скорректировано начислений": "Charges corrected",
   "Повтор файла": "Duplicate of file",
