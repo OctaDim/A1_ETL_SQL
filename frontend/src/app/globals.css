@@ -278,7 +278,12 @@ input::file-selector-button {
 .calendar-input input { cursor: pointer; }
 .upload-form label { flex: 1 1 16rem; }
 .filter { margin-block-end: .95rem; }
-label.report-partner { flex-basis: 15rem; }
+.report-period-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) repeat(3, minmax(0, 12rem)) max-content;
+}
+.report-period-filter > .period-hint { grid-column: 2 / 4; grid-row: 2; }
+.report-period-filter > button { justify-self: start; }
 .report-choices {
   inline-size: fit-content;
   min-inline-size: 0;
@@ -517,6 +522,9 @@ dialog h2 { margin-bottom: .8rem; }
 @media (max-width: 52rem) {
   .catalog-layout { grid-template-columns: minmax(0, 1fr); }
   .operation-list { max-height: 19rem; overflow-y: auto; }
+  .report-period-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-period-filter > .report-partner { grid-column: 1 / -1; }
+  .report-period-filter > .period-hint { grid-column: 1 / -1; grid-row: 3; }
 }
 @media (max-width: 35rem) {
   .container, .masthead-content { width: calc(100% - 1.25rem); }

@@ -131,6 +131,7 @@ export function DateFilter({ value, scope, onChange, hint, beforeDates, children
 }) {
   const id = useId();
   const [error, setError] = useState("");
+  const periodHint = <p className="hint period-hint" id={id}>{TIME_ZONE} · {hint ?? "Обе даты входят в период."}</p>;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -146,7 +147,7 @@ export function DateFilter({ value, scope, onChange, hint, beforeDates, children
   }
 
   return <div className="filter">
-    <form className="toolbar" onSubmit={submit} aria-describedby={id}>
+    <form className={beforeDates ? "toolbar report-period-filter" : "toolbar"} onSubmit={submit} aria-describedby={id}>
       {beforeDates}
       <div className="date-field">
         <label htmlFor={id + "-from"}>С</label>
@@ -158,8 +159,9 @@ export function DateFilter({ value, scope, onChange, hint, beforeDates, children
       </div>
       {children}
       <button className="button secondary" type="submit">Применить</button>
+      {beforeDates && periodHint}
     </form>
-    <p className="hint" id={id}>{TIME_ZONE} · {hint ?? "Обе даты входят в период."}</p>
+    {!beforeDates && periodHint}
     {error && <Notice tone="error">{error}</Notice>}
   </div>;
 }

@@ -453,6 +453,11 @@ try {
   const filterBottom = partnerField.y + partnerField.height;
   assert.ok([fromField, toField].every((field) => Math.abs(field.y + field.height - filterBottom) < 1));
   assert.ok(Math.abs(choicesBox.x - partnerField.x) < 1 && choicesBox.y > filterBottom);
+  const periodHint = page.getByText("Europe/Minsk · Обе даты входят в период.", { exact: true });
+  const reportFrom = page.locator('#panel-etl input[name="from"]:visible');
+  const dateFieldBox = () => reportFrom.locator("xpath=ancestor::div[contains(@class,'date-field')]").boundingBox();
+  const desktopHint = await periodHint.boundingBox();
+  assert.ok(Math.abs(desktopHint.x - (await dateFieldBox()).x) < 1 && desktopHint.y > filterBottom);
   const reportButtons = reportChoices.getByRole("button");
   assert.deepEqual(await reportButtons.allTextContents(), [
     "Файлы", "Попытки и качество", "Успешные записи", "Витрина начислений", "История корректировок",
@@ -464,6 +469,12 @@ try {
     return positions.every(({ left, top }, index) => index === 0 ||
       (left > positions[index - 1].left && Math.abs(top - positions[0].top) < 1));
   }));
+  const desktopViewport = page.viewportSize();
+  await page.setViewportSize({ width: 430, height: desktopViewport.height });
+  const narrowHint = await periodHint.boundingBox();
+  const narrowDates = await dateFieldBox();
+  assert.ok(Math.abs(narrowHint.x - narrowDates.x) < 1 && narrowHint.y > narrowDates.y + narrowDates.height);
+  await page.setViewportSize(desktopViewport);
   const latest = (await files({ order: "newest", limit: "1" }, "local-demo"))[0];
   const firstFile = page.getByRole("table", { name: "Файлы" }).locator('tbody tr[data-selected="true"]');
   const report = page.getByRole("region", { name: "Отчёт по файлу" });
