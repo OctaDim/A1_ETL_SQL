@@ -1,7 +1,7 @@
 """Register reproducible demo receipts in the ordinary ETL inbox."""
 
 import json
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import NAMESPACE_URL, uuid5
@@ -14,6 +14,9 @@ from a1_service.partner.spool import fingerprint, publish, spool_root, utc_now
 from .demo import PARTNER_USERS
 
 FILE_COUNTS = {"partner-111": 15, "partner-333": 10}
+ORIGINAL_INDEX = 1
+CORRECTION_INDEX = 2
+CORRECTED_CALLS = 5
 
 
 def fixture_scenario(index):
@@ -22,7 +25,9 @@ def fixture_scenario(index):
 
 def fixture_stem(login, index):
     scenario = fixture_scenario(index)
-    if scenario == 0:
+    if index == CORRECTION_INDEX:
+        kind = "-mixed-correction"
+    elif scenario == 0:
         kind = "-multi"
     elif scenario == 6:
         kind = ""
@@ -31,7 +36,7 @@ def fixture_stem(login, index):
     return f"demo-{login}{kind}-{index:02}"
 
 
-def csv_fixture(login, index, received):
+def csv_fixture(login, index, received, *, original_received=None):
     date = received.replace(tzinfo=UTC).astimezone(MINSK).date()
     call = fixture_stem(login, index)
     scenario = fixture_scenario(index)
@@ -40,8 +45,8 @@ def csv_fixture(login, index, received):
         subscriber = f"demo-{login}-subscriber-{(index - 1) % 3 + 1}"
     start = f"{date}T09:00:00"
 
-    def row(suffix, duration, cost, *, subscriber_id=subscriber, start_time=start, status="completed"):
-        return f"{call}-{suffix},{subscriber_id},{start_time},{duration},{cost},{status}\n"
+    def row(suffix, duration, cost, *, subscriber_id=subscriber, start_time=start, status="completed", call_stem=call):
+        return f"{call_stem}-{suffix},{subscriber_id},{start_time},{duration},{cost},{status}\n"
 
     header = ",".join(COLUMNS) + "\n"
     valid = row(1, 30 + index, "1.25")
@@ -49,10 +54,17 @@ def csv_fixture(login, index, received):
         return (header.replace("duration_sec", "duration_seconds") + valid).encode("ascii")
 
     subscriber_count = 150 if scenario == 0 and (index - 1) % 16 else 50
+    original_date = (original_received or received).replace(tzinfo=UTC).astimezone(MINSK).date()
+    original_stem = fixture_stem(login, ORIGINAL_INDEX)
     rows = [header]
     for number in range(1, subscriber_count + 1):
         subscriber_id = f"demo-{login}-subscriber-{number:03}"
-        rows.append(row(f"{number}-1", 30 + number % 60, "1.25", subscriber_id=subscriber_id))
+        duration = 30 + number % 60
+        if index == CORRECTION_INDEX and number <= CORRECTED_CALLS:
+            rows.append(row(f"{number}-1", duration, "2.75", subscriber_id=subscriber_id,
+                            start_time=f"{original_date}T09:00:00", call_stem=original_stem))
+        else:
+            rows.append(row(f"{number}-1", duration, "1.25", subscriber_id=subscriber_id))
         if number % 10 == 0:
             rows.append(row(f"{number}-2", 60 + index, "2.50",
                             subscriber_id=subscriber_id, start_time=f"{date}T10:00:00"))
@@ -76,7 +88,7 @@ def csv_fixture(login, index, received):
     return "".join(rows).encode("utf-8", errors="surrogateescape")
 
 
-def demo_receipt(inbox, login, index):
+def demo_receipt(inbox, login, index, *, original_received=None):
     filename = fixture_stem(login, index) + ".csv"
     partner_id = PARTNER_USERS[login]
     file_id = uuid5(NAMESPACE_URL, f"a1-etl-sql/demo/{partner_id}/{filename}").hex
@@ -89,18 +101,23 @@ def demo_receipt(inbox, login, index):
         return saved
 
     received = utc_now()
+    if index == CORRECTION_INDEX and original_received is not None:
+        received = max(received, original_received + timedelta(microseconds=1))
     with TemporaryDirectory(prefix=".demo-fixture-", dir=inbox) as directory:
         staging = Path(directory)
         payload = staging / "payload"
-        payload.write_bytes(csv_fixture(login, index, received))
+        payload.write_bytes(csv_fixture(login, index, received, original_received=original_received))
         checksum = fingerprint(payload)
         return publish(staging, metadata, end=received, checksum=checksum, size=payload.stat().st_size, complete=True)
 
 
 def seed(inbox, pool):
     for login, count in FILE_COUNTS.items():
-        for index in range(1, count + 1):
-            register(pool, demo_receipt(inbox, login, index))
+        original = demo_receipt(inbox, login, ORIGINAL_INDEX)
+        register(pool, original)
+        original_received = datetime.fromisoformat(original["received_at"])
+        for index in range(ORIGINAL_INDEX + 1, count + 1):
+            register(pool, demo_receipt(inbox, login, index, original_received=original_received))
 
 
 if __name__ == "__main__":

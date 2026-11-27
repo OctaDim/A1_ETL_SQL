@@ -152,7 +152,7 @@ try {
   async function registeredDemoFiles(login, count) {
     const variants = ["-multi", "-mixed", "-mixed", "-mixed", "-mixed", "-mixed", "", "-mixed"];
     const remaining = new Set(Array.from({ length: count }, (_, i) =>
-      `demo-${login}${variants[i % variants.length]}-${String(i + 1).padStart(2, "0")}.csv`));
+      `demo-${login}${i === 1 ? "-mixed-correction" : variants[i % variants.length]}-${String(i + 1).padStart(2, "0")}.csv`));
     const matching = new Map();
     for (let offset = 0; remaining.size > 0;) {
       const batch = await files({ offset: String(offset) });
@@ -590,13 +590,13 @@ try {
   assert.equal(state, "success");
   assert.equal((await page.request.get(runPath + "/tasks")).status(), 200);
 
-  stage = "сводки по абонентам и ошибки в автоматически созданных CSV";
+  stage = "сводки по абонентам, корректировки и ошибки в автоматически созданных CSV";
   await login("specialist-a1");
   for (const [partnerId, login, demoFiles] of [
     ["local-demo", "partner-111", demoFilesA], ["local-demo-b", "partner-333", demoFilesB],
   ]) {
     for (const [variant, count, rejection] of [
-      ["multi-01", 50], ["multi-09", 150], ["mixed-02", 50, "missing_duration_sec"],
+      ["multi-01", 50], ["multi-09", 150], ["mixed-correction-02", 50, "missing_duration_sec"],
       ["mixed-03", 50, "negative_cost"], ["mixed-04", 50, "duplicate_call_id"],
       ["mixed-05", 50, "conflicting_call_id"], ["mixed-06", 50, "invalid_status"],
       ["mixed-08", 50, "truncated_row"],
@@ -616,6 +616,22 @@ try {
       }
       assert.equal(summary.subscriber_summary.length, count);
       assert.ok(summary.subscriber_summary.some((row) => row.successful_calls === 2 && Number(row.cost) === 3.75));
+      if (variant === "mixed-correction-02") {
+        assert.equal(summary.added, 51);
+        assert.equal(summary.corrected, 5);
+        const history = await page.request.post(bff + "app/partner-file-history", {
+          headers, data: { params: { file_id: fileId, kind: "corrected" }, partnerId },
+        });
+        assert.equal(history.status(), 200);
+        const { data: changes } = await history.json();
+        assert.equal(changes.length, 5);
+        for (const row of changes) {
+          assert.match(row.call_id, new RegExp("^demo-" + login + "-multi-01-[1-5]-1$"));
+          assert.equal(Number(row.previous_values.cost), 1.25);
+          assert.equal(Number(row.new_values.cost), 2.75);
+          assert.equal(row.previous_values.start_time, row.new_values.start_time);
+        }
+      }
     }
   }
   stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";

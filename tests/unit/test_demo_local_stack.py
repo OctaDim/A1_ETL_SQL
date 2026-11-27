@@ -184,12 +184,16 @@ def test_demo_oracle_quotes_the_name_and_checks_the_ddl_password():
 
 def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypatch):
     from collections import Counter, defaultdict
+    from dataclasses import replace
+    from datetime import datetime
     from decimal import Decimal
 
     from a1_service.calls import validate_calls
     from scripts.local_stack import demo_fixtures
 
     receipts = {}
+    across_midnight = iter((datetime(2026, 11, 26, 20, 59, 59), datetime(2026, 11, 26, 21)))
+    monkeypatch.setattr(demo_fixtures, "utc_now", lambda: next(across_midnight, datetime(2026, 11, 26, 21)))
 
     def register(_pool, metadata):
         file_id = metadata["file_id"]
@@ -211,11 +215,16 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
     for file_id, content in published.items():
         assert (tmp_path / file_id / "payload").read_bytes() == content
     reports = defaultdict(dict)
+    charge_files = defaultdict(dict)
     for file_id, row in receipts.items():
         with (tmp_path / file_id / "payload").open("rb") as stream:
             index = int(row["filename"].rsplit("-", 1)[1].split(".")[0])
             validation = validate_calls(stream, partner=True)
             reports[row["partner_id"]][index] = validation.quality()
+        if index in (1, 2):
+            charge_files[row["partner_id"]][index] = (
+                row["received_at"], {call.call_id: call for call in validation.accepted},
+            )
         summary = validation.summary()
         if index in (7, 15):
             assert summary == []
@@ -244,6 +253,16 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
         assert files[7]["file_error"] == "invalid_header"
         assert files[8]["file_error"] == "truncated_row" and files[8]["accepted"] == 56
         assert set(files[8]["reasons"]) == {"invalid_csv_syntax", "invalid_utf8", "truncated_row"}
+    for files in charge_files.values():
+        original_received, original = files[1]
+        correction_received, correction = files[2]
+        assert datetime.fromisoformat(original_received) < datetime.fromisoformat(correction_received)
+        shared_ids = original.keys() & correction.keys()
+        assert len(shared_ids) == 5
+        for call_id in shared_ids:
+            assert original[call_id].cost == Decimal("1.25")
+            assert correction[call_id].cost == Decimal("2.75")
+            assert replace(correction[call_id], cost=Decimal("1.25")) == original[call_id]
 
 
 def test_manual_csv_examples_have_four_valid_files_and_cover_all_error_codes():
