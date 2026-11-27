@@ -4,6 +4,8 @@ import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { BrowserError } from "./client";
 import { AttentionValue, ErrorNotice, Modal, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { useOperation } from "./query";
+import { useI18n } from "./i18n";
+import type { Locale, Translate } from "./translations";
 
 export const PAGE_SIZE = 20;
 
@@ -60,17 +62,19 @@ const reasonLabels: Record<string, string> = {
   duplicate_call_id: "Повторяющийся ID вызова",
 };
 
-function describeReason(reason: string) {
-  return reasonLabels[reason] ?? reason;
+function describeReason(reason: string, t: Translate) {
+  return Object.hasOwn(reasonLabels, reason) ? t(reasonLabels[reason]) : reason;
 }
 
-export const callColumns: Column<CallRow>[] = [
-  { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
-  { label: "Абонент", cell: (row) => <code>{row.subscriber_id}</code> },
-  { label: "Начало", cell: (row) => formatTime(row.start_time) },
-  { label: "Секунды", numeric: true, cell: (row) => row.duration_sec },
-  { label: "Начисление", numeric: true, cell: (row) => row.cost },
-];
+export function callColumns(t: Translate, locale: Locale): Column<CallRow>[] {
+  return [
+    { label: t("Вызов"), cell: (row) => <code>{row.call_id}</code> },
+    { label: t("Абонент"), cell: (row) => <code>{row.subscriber_id}</code> },
+    { label: t("Начало"), cell: (row) => formatTime(row.start_time, locale) },
+    { label: t("Секунды"), numeric: true, cell: (row) => row.duration_sec },
+    { label: t("Начисление"), numeric: true, cell: (row) => row.cost },
+  ];
+}
 
 type Report = AttemptRow & {
   added: number; corrected: number;
@@ -95,6 +99,7 @@ function ChangeMetric({ label, count, highlight = false, show }: {
 function FileChanges({ id, attemptId, partnerId, kind }: {
   id: string; attemptId: number; partnerId?: string; kind: ChangeKind;
 }) {
+  const { locale, t } = useI18n();
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   const changes = useOperation<ChargeChange[]>("partner-file-history", {
@@ -102,20 +107,20 @@ function FileChanges({ id, attemptId, partnerId, kind }: {
   }, { partnerId, revision });
 
   return <>
-    <p className="hint">ID обработки {attemptId}</p>
-    {changes.loading && <Notice>Загружаем историю начислений…</Notice>}
+    <p className="hint">{t("ID обработки") + " "}{attemptId}</p>
+    {changes.loading && <Notice>{t("Загружаем историю начислений…")}</Notice>}
     <ErrorNotice error={changes.error} onRetry={() => setRevision((current) => current + 1)} />
     {changes.value && <>
       <Timing milliseconds={changes.value.db_elapsed_ms} />
-      <Table label="Изменения начислений" rows={changes.value.data} rowKey={(row) => row.line_number}
-        empty={kind === "created" ? "В этой попытке новых начислений нет." : "В этой попытке корректировок нет."}
+      <Table label={t("Изменения начислений")} rows={changes.value.data} rowKey={(row) => row.line_number}
+        empty={kind === "created" ? t("В этой попытке новых начислений нет.") : t("В этой попытке корректировок нет.")}
         columns={[
-          { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
-          { label: "Операция", cell: (row) => row.kind === "created" ? "Добавлено" : "Скорректировано" },
-          { label: "Время изменения", cell: (row) => formatTime(row.changed_at) },
-          { label: "До", numeric: true, cell: (row) => row.previous_values?.cost ?? "—" },
-          { label: "После", numeric: true, cell: (row) => row.new_values.cost ?? "—" },
-          { label: "Значения", cell: (row) => <ChargeComparison before={row.previous_values} after={row.new_values} /> },
+          { label: t("Вызов"), cell: (row) => <code>{row.call_id}</code> },
+          { label: t("Операция"), cell: (row) => row.kind === "created" ? t("Добавлено") : t("Скорректировано") },
+          { label: t("Время изменения"), cell: (row) => formatTime(row.changed_at, locale) },
+          { label: t("До"), numeric: true, cell: (row) => row.previous_values?.cost ?? "—" },
+          { label: t("После"), numeric: true, cell: (row) => row.new_values.cost ?? "—" },
+          { label: t("Значения"), cell: (row) => <ChargeComparison before={row.previous_values} after={row.new_values} /> },
         ]} />
       <Pager offset={offset} size={PAGE_SIZE} count={changes.value.data.length} onChange={setOffset} />
     </>}
@@ -125,6 +130,7 @@ function FileChanges({ id, attemptId, partnerId, kind }: {
 function FileReport({ id, attemptId, partnerId, revision }: {
   id: string; attemptId?: number; partnerId?: string; revision: number;
 }) {
+  const { locale, t } = useI18n();
   const [summaryOffset, setSummaryOffset] = useState(0);
   const [rejectionOffset, setRejectionOffset] = useState(0);
   const [recordOffset, setRecordOffset] = useState(0);
@@ -139,65 +145,65 @@ function FileReport({ id, attemptId, partnerId, revision }: {
   const result = report.value?.data;
 
   return <div className="file-report">
-    {report.loading && <Notice>Загружаем отчёт о качестве…</Notice>}
+    {report.loading && <Notice>{t("Загружаем отчёт о качестве…")}</Notice>}
     <ErrorNotice error={report.error} />
     {result && <>
       <div className="surface-head subsection-head">
-        <h3>Качество данных</h3><Timing milliseconds={report.value?.db_elapsed_ms} />
+        <h3>{t("Качество данных")}</h3><Timing milliseconds={report.value?.db_elapsed_ms} />
       </div>
       <dl className="metrics">
-        <div><dt>Прочитано строк</dt><dd>{result.rows_read}</dd></div>
-        <div><dt>Принято</dt><dd>{result.accepted}</dd></div>
-        <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>Отклонено</dt><dd>{result.rejected}</dd></div>
-        <ChangeMetric label="Добавлено начислений" count={result.added}
+        <div><dt>{t("Прочитано строк")}</dt><dd>{result.rows_read}</dd></div>
+        <div><dt>{t("Принято")}</dt><dd>{result.accepted}</dd></div>
+        <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>{t("Отклонено")}</dt><dd>{result.rejected}</dd></div>
+        <ChangeMetric label={t("Добавлено начислений")} count={result.added}
           show={() => setChangeSelection({ attemptId: result.attempt_id, kind: "created" })} />
-        <ChangeMetric label="Скорректировано начислений" count={result.corrected} highlight
+        <ChangeMetric label={t("Скорректировано начислений")} count={result.corrected} highlight
           show={() => setChangeSelection({ attemptId: result.attempt_id, kind: "corrected" })} />
       </dl>
-      {result.file_error && <Notice tone="error"><strong>Ошибка файла</strong> {describeReason(result.file_error)}</Notice>}
-      {result.duplicate_of && <Notice>Повтор файла <code>{result.duplicate_of}</code></Notice>}
-      {Object.keys(result.reasons).length > 0 && <ul className="reason-list" aria-label="Причины отклонений">
+      {result.file_error && <Notice tone="error"><strong>{t("Ошибка файла")}</strong> {describeReason(result.file_error, t)}</Notice>}
+      {result.duplicate_of && <Notice>{t("Повтор файла") + " "}<code>{result.duplicate_of}</code></Notice>}
+      {Object.keys(result.reasons).length > 0 && <ul className="reason-list" aria-label={t("Причины отклонений")}>
         {Object.entries(result.reasons).map(([reason, count]) => <li key={reason}>
-          <AttentionValue tone="error">{describeReason(reason)}</AttentionValue><RejectedCount value={count} />
+          <AttentionValue tone="error">{describeReason(reason, t)}</AttentionValue><RejectedCount value={count} />
         </li>)}
       </ul>}
-      <h3>Отклонённые строки</h3>
-      <Table label="Отклонённые строки" rows={result.rejections} empty="Отклонённых строк нет."
+      <h3>{t("Отклонённые строки")}</h3>
+      <Table label={t("Отклонённые строки")} rows={result.rejections} empty={t("Отклонённых строк нет.")}
         rowKey={(row) => String(row.line_number) + ":" + row.reason}
         columns={[
-          { label: "Строка", cell: (row) => <AttentionValue tone="error">{row.line_number}</AttentionValue> },
-          { label: "Вызов", cell: (row) => <code>{row.call_id ?? "—"}</code> },
-          { label: "Причина", cell: (row) => <AttentionValue tone="error">{describeReason(row.reason)}</AttentionValue> },
+          { label: t("Строка"), cell: (row) => <AttentionValue tone="error">{row.line_number}</AttentionValue> },
+          { label: t("Вызов"), cell: (row) => <code>{row.call_id ?? "—"}</code> },
+          { label: t("Причина"), cell: (row) => <AttentionValue tone="error">{describeReason(row.reason, t)}</AttentionValue> },
         ]} />
       <Pager offset={rejectionOffset} size={PAGE_SIZE} count={result.rejections.length} onChange={setRejectionOffset} />
-      <h3>Сводка по абонентам</h3>
-      <Table label="Сводка по абонентам" rows={result.subscriber_summary} empty="Успешных вызовов нет."
+      <h3>{t("Сводка по абонентам")}</h3>
+      <Table label={t("Сводка по абонентам")} rows={result.subscriber_summary} empty={t("Успешных вызовов нет.")}
         rowKey={(row) => row.subscriber_id}
         columns={[
-          { label: "Абонент", cell: (row) => <code>{row.subscriber_id}</code> },
-          { label: "Вызовы", numeric: true, cell: (row) => row.successful_calls },
-          { label: "Секунды", numeric: true, cell: (row) => row.duration_sec },
-          { label: "Начисление", numeric: true, cell: (row) => row.cost },
+          { label: t("Абонент"), cell: (row) => <code>{row.subscriber_id}</code> },
+          { label: t("Вызовы"), numeric: true, cell: (row) => row.successful_calls },
+          { label: t("Секунды"), numeric: true, cell: (row) => row.duration_sec },
+          { label: t("Начисление"), numeric: true, cell: (row) => row.cost },
         ]} />
       <Pager offset={summaryOffset} size={PAGE_SIZE} count={result.subscriber_summary.length} onChange={setSummaryOffset} />
     </>}
     <div className="surface-head subsection-head">
-      <h3>Принятые записи</h3><Timing milliseconds={records.value?.db_elapsed_ms} />
+      <h3>{t("Принятые записи")}</h3><Timing milliseconds={records.value?.db_elapsed_ms} />
     </div>
-    {records.loading && <Notice>Загружаем принятые записи…</Notice>}
+    {records.loading && <Notice>{t("Загружаем принятые записи…")}</Notice>}
     <ErrorNotice error={records.error} />
     {records.value && <>
-      <Table label="Принятые записи" rows={records.value.data} rowKey={(row) => row.line_number}
-        columns={[{ label: "Строка", cell: (row) => row.line_number }, ...callColumns]}
-        empty="Принятых записей нет." />
+      <Table label={t("Принятые записи")} rows={records.value.data} rowKey={(row) => row.line_number}
+        columns={[{ label: t("Строка"), cell: (row) => row.line_number }, ...callColumns(t, locale)]}
+        empty={t("Принятых записей нет.")} />
       <Pager offset={recordOffset} size={PAGE_SIZE} count={records.value.data.length} onChange={setRecordOffset} />
     </>}
     <Modal open={changeSelection !== undefined}
-      title={changeSelection?.kind === "corrected" ? "Скорректированные начисления" : "Добавленные начисления"}
+      title={changeSelection?.kind === "corrected" ? t("Скорректированные начисления") : t("Добавленные начисления")}
       className="file-changes-dialog" onClose={() => setChangeSelection(undefined)}>
       {changeSelection && <FileChanges id={id} partnerId={partnerId} {...changeSelection} />}
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => setChangeSelection(undefined)}>Закрыть</button>
+        <button type="button" className="button secondary" onClick={() => setChangeSelection(undefined)}>{t("Закрыть")}</button>
       </div>
     </Modal>
   </div>;
@@ -206,6 +212,7 @@ function FileReport({ id, attemptId, partnerId, revision }: {
 export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
   id: string; partnerId?: string; received?: boolean; onClose: () => void; headingRef: Ref<HTMLHeadingElement>;
 }) {
+  const { locale, t } = useI18n();
   const [revision, setRevision] = useState(0);
   const [offset, setOffset] = useState(0);
   const [attemptId, setAttemptId] = useState<number>();
@@ -216,41 +223,41 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
   const waiting = received && detail.error instanceof BrowserError && detail.error.status === 404;
   const retry = () => setRevision((current) => current + 1);
 
-  return <section className="surface file-detail" aria-label="Отчёт по файлу">
+  return <section className="surface file-detail" aria-label={t("Отчёт по файлу")}>
     <div className="surface-head detail-head">
-      <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">{value?.filename ?? "Отчёт по файлу"}</h2>
+      <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">{value?.filename ?? t("Отчёт по файлу")}</h2>
         <code className="file-id">{id}</code></div>
       <div className="actions">
-        <button type="button" className="button secondary small" onClick={retry}>Обновить статус</button>
-        <button type="button" className="button secondary small" onClick={onClose}>Закрыть</button>
+        <button type="button" className="button secondary small" onClick={retry}>{t("Обновить статус")}</button>
+        <button type="button" className="button secondary small" onClick={onClose}>{t("Закрыть")}</button>
       </div>
     </div>
-    {detail.loading && <Notice>Загружаем файл…</Notice>}
-    {waiting ? <Notice>Файл принят. Регистрация в API ещё выполняется.</Notice> : <ErrorNotice error={detail.error} />}
+    {detail.loading && <Notice>{t("Загружаем файл…")}</Notice>}
+    {waiting ? <Notice>{t("Файл принят. Регистрация в API ещё выполняется.")}</Notice> : <ErrorNotice error={detail.error} />}
     {value && <>
       <div className="detail-meta">
         <FileStatus state={value.state} rejected={value.rejected} corrected={value.corrected} />
-        <span>{formatTime(value.received_at)}</span>
-        <span>{value.byte_count} Б</span>
+        <span>{formatTime(value.received_at, locale)}</span>
+        <span>{value.byte_count}{" " + t("Б")}</span>
         <Timing milliseconds={detail.value?.db_elapsed_ms} />
       </div>
       {(value.upload_complete === false || value.upload_complete === 0) &&
         <Notice tone="warning">{value.state === "partial"
-          ? "Загрузка прервалась. Проверка полученной части завершена."
-          : "Загрузка прервалась."}</Notice>}
-      {value.latest_attempt == null && value.attempts.length === 0 ? <Notice>Файл ожидает обработки ETL.</Notice> : <>
-        <h3>Попытки обработки</h3>
-        <Table label="Попытки обработки" rows={value.attempts} rowKey={(row) => row.attempt_id}
-          empty="На этой странице попыток нет."
+          ? t("Загрузка прервалась. Проверка полученной части завершена.")
+          : t("Загрузка прервалась.")}</Notice>}
+      {value.latest_attempt == null && value.attempts.length === 0 ? <Notice>{t("Файл ожидает обработки ETL.")}</Notice> : <>
+        <h3>{t("Попытки обработки")}</h3>
+        <Table label={t("Попытки обработки")} rows={value.attempts} rowKey={(row) => row.attempt_id}
+          empty={t("На этой странице попыток нет.")}
           columns={[
-            { label: "ID обработки", cell: (row) => <button className="text-button" type="button"
+            { label: t("ID обработки"), cell: (row) => <button className="text-button" type="button"
               aria-pressed={(attemptId ?? value.latest_attempt) === row.attempt_id}
               onClick={() => setAttemptId(row.attempt_id)}>{"№ " + row.attempt_id}</button> },
-            { label: "Создана", cell: (row) => formatTime(row.created) },
-            { label: "Режим", cell: (row) => <code>{row.mode_name}</code> },
-            { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
-            { label: "Принято", numeric: true, cell: (row) => row.accepted },
-            { label: "Отклонено", numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
+            { label: t("Создана"), cell: (row) => formatTime(row.created, locale) },
+            { label: t("Режим"), cell: (row) => <code>{row.mode_name}</code> },
+            { label: t("Статус"), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
+            { label: t("Принято"), numeric: true, cell: (row) => row.accepted },
+            { label: t("Отклонено"), numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
           ]} />
         <Pager offset={offset} size={PAGE_SIZE} count={value.attempts.length} onChange={setOffset} />
         <FileReport key={attemptId ?? "latest"} id={id} attemptId={attemptId} partnerId={partnerId} revision={revision} />

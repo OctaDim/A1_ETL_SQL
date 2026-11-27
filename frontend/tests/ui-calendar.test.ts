@@ -1,6 +1,9 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { apiDateRange, calendarMonth, defaultReportDateRange, MAX_REPORT_END, minskDayStart, monthStart, moveMonth } from "../src/ui/calendar.ts";
+import {
+  apiDateRange, calendarMonth, defaultReportDateRange, displayDate, formatTime, MAX_REPORT_END,
+  minskDayStart, monthStart, moveMonth, parseDateInput,
+} from "../src/ui/calendar.ts";
 
 test("the end of the default report window is today in Minsk", () => {
   const range = defaultReportDateRange(new Date("2026-11-25T21:30:00Z"));
@@ -44,4 +47,16 @@ test("the calendar uses Monday-first weeks and exact exclusive month boundaries"
   assert.equal(moveMonth("2026-12-01", 1), "2027-01-01");
   assert.equal(moveMonth("0001-01-01", -1), null);
   assert.equal(moveMonth("9999-12-01", 1), null);
+});
+
+test("date fields and timestamps use exact display formats without changing API dates", () => {
+  assert.equal(displayDate("2026-11-27", "ru"), "27-11-2026");
+  assert.equal(displayDate("2026-11-27", "en"), "2026-11-27");
+  assert.equal(formatTime("2026-11-26T21:04:19Z", "ru"), "27-11-2026 00:04");
+  assert.equal(formatTime("2026-11-26T21:04:19Z", "en", true), "2026-11-27 00:04:19");
+  assert.equal(parseDateInput("29-02-2024"), "2024-02-29");
+  for (const invalid of ["29-02-2026", "2026-02-31", "0000-01-01", "27-11-26"]) {
+    assert.equal(parseDateInput(invalid), undefined);
+  }
+  assert.equal(parseDateInput("2026-11-27"), "2026-11-27");
 });

@@ -8,24 +8,27 @@ import { callColumns, FileDetail, FileStatus, PAGE_SIZE, type AttemptRow, type C
 import { UploadForm } from "./partner-upload-form";
 import { useEndpoint, useOperation } from "./query";
 import { useDetailSelection } from "./use-detail-selection";
+import { useI18n } from "./i18n";
+import type { Locale, Translate } from "./translations";
 
 type SelectFile = (id: string, opener: HTMLButtonElement) => void;
 
-function fileColumns(onSelect: SelectFile, selected?: string | null): Column<FileRow>[] {
+function fileColumns(t: Translate, locale: Locale, onSelect: SelectFile, selected?: string | null): Column<FileRow>[] {
   return [
-    { label: "Файл", cell: (row) => <button type="button" className="text-button file-link"
+    { label: t("Файл"), cell: (row) => <button type="button" className="text-button file-link"
       aria-pressed={selected === undefined ? undefined : selected === row.file_id}
       onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
       {row.filename}<Icon name="chevron" />
     </button> },
-    { label: "Получен", cell: (row) => <time dateTime={row.received_at}>{formatTime(row.received_at)}</time> },
-    { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
-    { label: "ID последней обработки", numeric: true, cell: (row) => row.latest_attempt ?? "—" },
-    { label: "Размер, Б", numeric: true, cell: (row) => row.byte_count },
+    { label: t("Получен"), cell: (row) => <time dateTime={row.received_at}>{formatTime(row.received_at, locale)}</time> },
+    { label: t("Статус"), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
+    { label: t("ID последней обработки"), numeric: true, cell: (row) => row.latest_attempt ?? "—" },
+    { label: t("Размер, Б"), numeric: true, cell: (row) => row.byte_count },
   ];
 }
 
 export function Partners({ user, demo, active }: { user: User; demo: boolean; active: boolean }) {
+  const { locale, t } = useI18n();
   const [range, setRange] = useState(defaultReportDateRange);
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -42,7 +45,7 @@ export function Partners({ user, demo, active }: { user: User; demo: boolean; ac
 
   return <div className="workspace-grid">
     <ErrorNotice error={partners.error} />
-    {(can(user, "partner.upload") || uploadAll) && <UploadForm key={partnerId ?? ""} partnerId={partnerId} demo={demo}
+    {(can(user, "partner.upload") || uploadAll) && <UploadForm partnerId={partnerId} demo={demo}
       uploadPartners={partners.value?.uploadPartners} choosePartner={uploadAll ? (id) => {
         setChosen(id);
         setOffset(0);
@@ -59,19 +62,20 @@ export function Partners({ user, demo, active }: { user: User; demo: boolean; ac
       } : undefined} />}
     {mayRead && <section className="surface">
       <div className="surface-head">
-        <div><h2>Загрузки партнёра</h2><code className="context-code">{partnerLabel(user.partnerId ?? partnerId, demo)}</code></div>
+        <div><h2>{t("Загрузки партнёра")}</h2><code className="context-code">{partnerLabel(user.partnerId ?? partnerId, demo)}</code></div>
         <div className="actions"><Timing milliseconds={files.value?.db_elapsed_ms} />
           <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
-            <Icon name="refresh" />Обновить список
+            <Icon name="refresh" />{t("Обновить список")}
           </button>
         </div>
       </div>
       <DateFilter value={range} scope={{ report: "files", partnerId, revision }}
         onChange={(next) => { setRange(next); setOffset(0); }} />
-      {files.loading && <Notice>Загружаем файлы партнёра…</Notice>}
+      {files.loading && <Notice>{t("Загружаем файлы партнёра…")}</Notice>}
       <ErrorNotice error={files.error} onRetry={() => setRevision((value) => value + 1)} />
       {files.value && <>
-        <Table label="Загрузки партнёра" rows={files.value.data} rowKey={(row) => row.file_id} columns={fileColumns(setSelection)} />
+        <Table label={t("Загрузки партнёра")} rows={files.value.data} rowKey={(row) => row.file_id}
+          columns={fileColumns(t, locale, setSelection)} />
         <Pager size={PAGE_SIZE} offset={offset} count={files.value.data.length} onChange={setOffset} />
       </>}
     </section>}
@@ -97,51 +101,52 @@ const views = {
 type View = keyof typeof views;
 type ReportRow = FileRow | AttemptRow | CallRow | MartRow | HistoryRow;
 
-function reportTable(view: View, rows: ReportRow[], onSelect: SelectFile, selected: string | null) {
-  const label = views[view].title;
+function reportTable(t: Translate, locale: Locale, view: View, rows: ReportRow[], onSelect: SelectFile, selected: string | null) {
+  const label = t(views[view].title);
   switch (view) {
     case "files":
       return <Table label={label} rows={rows as FileRow[]} rowKey={(row) => row.file_id}
-        selectedKey={selected ?? undefined} columns={fileColumns(onSelect, selected)} />;
+        selectedKey={selected ?? undefined} columns={fileColumns(t, locale, onSelect, selected)} />;
     case "attempts":
       return <Table label={label} rows={rows as AttemptRow[]} rowKey={(row) => row.attempt_id} columns={[
-        { label: "Файл", cell: (row) => <button type="button" className="text-button"
+        { label: t("Файл"), cell: (row) => <button type="button" className="text-button"
           onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
           <code className="id">{row.file_id}</code><Icon name="chevron" />
         </button> },
-        { label: "ID обработки", cell: (row) => row.attempt_id },
-        { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
-        { label: "Прочитано", numeric: true, cell: (row) => row.rows_read },
-        { label: "Принято", numeric: true, cell: (row) => row.accepted },
-        { label: "Отклонено", numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
+        { label: t("ID обработки"), cell: (row) => row.attempt_id },
+        { label: t("Статус"), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
+        { label: t("Прочитано"), numeric: true, cell: (row) => row.rows_read },
+        { label: t("Принято"), numeric: true, cell: (row) => row.accepted },
+        { label: t("Отклонено"), numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
       ]} />;
     case "calls":
       return <Table label={label} rows={rows as CallRow[]} rowKey={(row) => String(row.file_id) + ":" + row.line_number}
-        columns={[...callColumns, { label: "Файл", cell: (row) => row.file_id ? (
+        columns={[...callColumns(t, locale), { label: t("Файл"), cell: (row) => row.file_id ? (
           <button type="button" className="text-button" onClick={(event) => {
             if (row.file_id) onSelect(row.file_id, event.currentTarget);
-          }}>Отчет по файлу</button>
+          }}>{t("Отчет по файлу")}</button>
         ) : "—" }]} />;
     case "mart":
       return <Table label={label} rows={rows as MartRow[]} rowKey={(row) => row.id} columns={[
-        ...callColumns, { label: "Статус", cell: (row) => <Status value={row.status} /> },
-        { label: "Файл", cell: (row) => <button type="button" className="text-button"
-          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Отчет по файлу</button> },
+        ...callColumns(t, locale), { label: t("Статус"), cell: (row) => <Status value={row.status} /> },
+        { label: t("Файл"), cell: (row) => <button type="button" className="text-button"
+          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>{t("Отчет по файлу")}</button> },
       ]} />;
     case "history":
       return <Table label={label} rows={rows as HistoryRow[]} rowKey={(row) => row.id} columns={[
-        { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
-        { label: "Дата звонка", cell: (row) => formatTime(row.start_time) },
-        { label: "Дата изменения", cell: (row) => formatTime(row.edited ?? row.created) },
-        { label: "Корректировка", cell: (row) => <ChargeComparison label="Показать изменения"
+        { label: t("Вызов"), cell: (row) => <code>{row.call_id}</code> },
+        { label: t("Дата звонка"), cell: (row) => formatTime(row.start_time, locale) },
+        { label: t("Дата изменения"), cell: (row) => formatTime(row.edited ?? row.created, locale) },
+        { label: t("Корректировка"), cell: (row) => <ChargeComparison label={t("Показать изменения")}
           before={row.previous_values} after={row.new_values} /> },
-        { label: "Файл", cell: (row) => <button type="button" className="text-button"
-          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Отчет по файлу</button> },
+        { label: t("Файл"), cell: (row) => <button type="button" className="text-button"
+          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>{t("Отчет по файлу")}</button> },
       ]} />;
   }
 }
 
 export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean }) {
+  const { locale, t } = useI18n();
   const partners = useEndpoint<{ partners: string[] }>("partners", { enabled: active });
   const [chosen, setChosen] = useState("");
   const partnerId = chosen || partners.value?.partners[0];
@@ -173,44 +178,44 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
 
   return <div className="workspace-grid" hidden={!active}>
     <section className="surface partner-file-reports">
-      <div className="surface-head"><h2>Отчёты по файлам партнёров</h2><div className="actions">
+      <div className="surface-head"><h2>{t("Отчёты по файлам партнёров")}</h2><div className="actions">
         <Timing milliseconds={report.value?.db_elapsed_ms} />
         <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
-          <Icon name="refresh" />Обновить список
+          <Icon name="refresh" />{t("Обновить список")}
         </button>
       </div></div>
-      {partners.loading && <Notice>Загружаем список партнёров…</Notice>}
+      {partners.loading && <Notice>{t("Загружаем список партнёров…")}</Notice>}
       <ErrorNotice error={partners.error} />
-      {partners.value && partners.value.partners.length === 0 && <Notice>Партнёры не настроены.</Notice>}
+      {partners.value && partners.value.partners.length === 0 && <Notice>{t("Партнёры не настроены.")}</Notice>}
       {partnerId && <>
         <DateFilter key={view} value={range} scope={{
           report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,
         }} beforeDates={
-          <label className="report-partner">Партнёр<select value={partnerId} onChange={(event) => {
+          <label className="report-partner">{t("Партнёр")}<select value={partnerId} onChange={(event) => {
             setChosen(event.target.value); setOffset(0); setSelection(undefined);
           }}>
             {partners.value?.partners.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>
-        } hint={view === "history" ? "По дате изменения. Обе даты входят в период." : undefined} onChange={(next, data) => {
+        } hint={view === "history" ? t("По дате изменения. Обе даты входят в период.") : undefined} onChange={(next, data) => {
           setRange(next); setFilter(String(data.get("reportFilter") ?? "").trim());
           setOffset(0); setSelection(undefined);
         }}>
-          {field && <label>{field === "call_id" ? "ID вызова (необязательно)" : "ID абонента"}
+          {field && <label>{field === "call_id" ? t("ID вызова (необязательно)") : t("ID абонента")}
             <input type="search" name="reportFilter" value={draftFilter}
               onChange={(event) => setDraftFilter(event.target.value)} maxLength={128} />
           </label>}
         </DateFilter>
         <fieldset className="report-choices">
-          <legend>Вид отчёта</legend>
+          <legend>{t("Вид отчёта")}</legend>
           <div className="actions">
             {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
-              aria-pressed={item === view} onClick={() => selectReport(item)}>{views[item].title}</button>)}
+              aria-pressed={item === view} onClick={() => selectReport(item)}>{t(views[item].title)}</button>)}
           </div>
         </fieldset>
-        {report.loading && <Notice>Загружаем отчёт…</Notice>}
+        {report.loading && <Notice>{t("Загружаем отчёт…")}</Notice>}
         <ErrorNotice error={report.error} onRetry={() => setRevision((value) => value + 1)} />
         {report.value && <>
-          {reportTable(view, report.value.data, setSelection, selected)}
+          {reportTable(t, locale, view, report.value.data, setSelection, selected)}
           <Pager offset={offset} size={PAGE_SIZE} count={report.value.data.length} onChange={(next) => {
             setOffset(next); setSelection(undefined);
           }} />

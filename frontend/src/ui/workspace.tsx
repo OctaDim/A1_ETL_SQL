@@ -8,6 +8,7 @@ import { can, partnerLabel, postJson, requestJson, type DemoAccount, type Sessio
 import { ErrorNotice, Icon, Modal, Notice, Table, Tabs } from "./components";
 import { Partners, ReportBrowser } from "./partners";
 import { useEndpoint } from "./query";
+import { useI18n } from "./i18n";
 
 type Tab = "partners" | "etl" | "catalog" | "demo";
 
@@ -25,6 +26,7 @@ function defaultTab(user: User): Tab {
 }
 
 export function Workspace() {
+  const { t, locale, setLocale } = useI18n();
   const [revision, setRevision] = useState(0);
   const [tab, setTab] = useState<Tab | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -32,7 +34,8 @@ export function Workspace() {
   const session = useEndpoint<Session>("session", { revision });
   const user = session.value?.user ?? null;
   const isDemo = session.value?.demo ?? false;
-  const role = session.value?.demoRole ?? user?.login;
+  const demoRole = session.value?.demoRole;
+  const role = demoRole ? t(demoRole) : user?.login;
   const displayedLogin = user?.partnerId ? partnerLabel(user.partnerId, isDemo) : user?.login;
   const showDemoLogin = isDemo && user === null;
   const reportPermission = can(user, "reports.read_all");
@@ -41,9 +44,9 @@ export function Workspace() {
   const [logoutError, setLogoutError] = useState<Error>();
 
   const tabs: { id: Tab; label: string; icon: "files" | "pipeline" | "api" | "key" }[] = [];
-  if (showDemoLogin) tabs.push({ id: "demo", label: sections.demo.title, icon: "key" });
+  if (showDemoLogin) tabs.push({ id: "demo", label: t(sections.demo.title), icon: "key" });
   if (can(user, "partner.upload") || can(user, "partner.upload_all") || can(user, "partner.read")) {
-    tabs.push({ id: "partners", label: sections.partners.title, icon: "files" });
+    tabs.push({ id: "partners", label: t(sections.partners.title), icon: "files" });
   }
   if (reportPermission || readAirflow || triggerAirflow) tabs.push({ id: "etl", label: "ETL", icon: "pipeline" });
   if (user) tabs.push({ id: "catalog", label: "API", icon: "api" });
@@ -67,7 +70,7 @@ export function Workspace() {
   }
 
   return <>
-    <a href="#workspace" className="skip-link">Перейти к содержимому</a>
+    <a href="#workspace" className="skip-link">{t("Перейти к содержимому")}</a>
     <header className="masthead">
       <div className="masthead-content">
         <div className="brand">
@@ -79,16 +82,22 @@ export function Workspace() {
         <div className="identity">
           {user ? <>
             <span className="identity-name">
-              <span className="identity-role">Ваша роль: <strong>{role}</strong></span>
+              <span className="identity-role">{t("Ваша роль:") + " "}<strong>{role}</strong></span>
               {isDemo ? <span className="identity-login"><strong>login:</strong>{" "}<span>{displayedLogin}</span></span>
                 : user.partnerId && <small>{displayedLogin}</small>}
             </span>
-            <button type="button" className="button top-button" onClick={() => void logout()}>Выйти</button>
-          </> : <button type="button" className="button top-button" onClick={() => openLogin()}>Войти</button>}
+            <button type="button" className="button top-button" onClick={() => void logout()}>{t("Выйти")}</button>
+          </> : <button type="button" className="button top-button" onClick={() => openLogin()}>{t("Войти")}</button>}
+          <div className="language-switch" role="group" aria-label={t("Язык интерфейса")}>
+            <button type="button" lang="en" aria-label="English" aria-pressed={locale === "en"}
+              onClick={() => setLocale("en")}>EN</button>
+            <button type="button" lang="ru" aria-label="Русский" aria-pressed={locale === "ru"}
+              onClick={() => setLocale("ru")}>RU</button>
+          </div>
         </div>
       </div>
     </header>
-    {active && <nav className="nav-bar" aria-label="Основная навигация">
+    {active && <nav className="nav-bar" aria-label={t("Основная навигация")}>
       <div className="container workspace-navigation">
         <Tabs tabs={tabs} value={active} onChange={setTab} />
         {session.value?.links && <ServiceLinks links={session.value.links} demo={isDemo} />}
@@ -97,13 +106,13 @@ export function Workspace() {
     <main id="workspace" className="container workspace">
       <ErrorNotice error={session.error} onRetry={() => setRevision((value) => value + 1)} />
       <ErrorNotice error={logoutError} />
-      {session.loading && <Notice>Проверяем сессию…</Notice>}
+      {session.loading && <Notice>{t("Проверяем сессию…")}</Notice>}
       {tabs.map(({ id }) => {
         const visible = id === active;
         return <section key={id} id={"panel-" + id} role="tabpanel" aria-labelledby={"tab-" + id} tabIndex={0}
           className="tab-panel" hidden={!visible}>
           {visible && id !== "etl" && <div className="page-title">
-            <h1>{sections[id].title}</h1><p>{sections[id].description}</p>
+            <h1>{t(sections[id].title)}</h1><p>{t(sections[id].description)}</p>
           </div>}
           {id === "partners" && user && <Partners key={user.login} user={user} demo={isDemo} active={visible} />}
           {visible && id === "etl" && user && <EtlWorkspace key={user.login} reports={reportPermission}
@@ -113,7 +122,7 @@ export function Workspace() {
         </section>;
       })}
     </main>
-    <Modal open={loginOpen} title="Вход в A1 ETL SQL" onClose={() => setLoginOpen(false)}>
+    <Modal open={loginOpen} title={t("Вход в A1 ETL SQL")} onClose={() => setLoginOpen(false)}>
       <LoginForm key={prefill?.login ?? "login"} prefill={prefill} demo={showDemoLogin}
         onDemo={() => { setLoginOpen(false); setTab("demo"); }}
         onCancel={() => setLoginOpen(false)}
@@ -123,16 +132,17 @@ export function Workspace() {
 }
 
 function ServiceLinks({ links, demo }: { links: NonNullable<Session["links"]>; demo: boolean }) {
+  const { t } = useI18n();
   const [target, setTarget] = useState<string>();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<Error>();
-  const airflowHint = "Логин и пароль для Airflow выдаёт администратор установки.";
+  const airflowHint = t("Логин и пароль для Airflow выдаёт администратор установки.");
   const destinations = [
-    { key: "airflow", label: "Перейти в Airflow", href: links.airflow, title: airflowHint },
-    { key: "dag", label: "Перейти в DAG", href: links.dag, title: airflowHint },
+    { key: "airflow", label: t("Перейти в Airflow"), href: links.airflow, title: airflowHint },
+    { key: "dag", label: t("Перейти в DAG"), href: links.dag, title: airflowHint },
     ...(links.apiDocs ? [
-      { key: "swagger", label: "Перейти в Swagger", href: links.apiDocs.swagger },
-      { key: "redoc", label: "Перейти в ReDoc", href: links.apiDocs.redoc },
+      { key: "swagger", label: t("Перейти в Swagger"), href: links.apiDocs.swagger },
+      { key: "redoc", label: t("Перейти в ReDoc"), href: links.apiDocs.redoc },
     ] : []),
   ];
 
@@ -156,26 +166,26 @@ function ServiceLinks({ links, demo }: { links: NonNullable<Session["links"]>; d
   }
 
   return <>
-    <div className="workspace-links" role="group" aria-label="Ссылки на сервисы">
+    <div className="workspace-links" role="group" aria-label={t("Ссылки на сервисы")}>
       {destinations.map(({ key, href, label, title }) => demo
         ? <button key={key} type="button" onClick={() => { setTarget(key); setError(undefined); }}>
           {label}<Icon name="out" />
         </button>
         : <a key={key} href={href} title={title} target="_blank" rel="noreferrer">{label}<Icon name="out" /></a>)}
     </div>
-    {demo && <Modal open={Boolean(target)} title="Демонстрационный доступ" onClose={() => {
+    {demo && <Modal open={Boolean(target)} title={t("Демонстрационный доступ")} onClose={() => {
       if (!opening) setTarget(undefined);
     }}>
       <Notice tone="warning">
-        <p>В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены.{" "}
-          <strong>Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.</strong>{" "}
-          Для ещё большей безопасности, отключить режим просмотра Swagger и Redoc.</p>
+        <p>{t("В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены.")}{" "}
+          <strong>{t("Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.")}</strong>{" "}
+          {t("Для ещё большей безопасности, отключить режим просмотра Swagger и Redoc.")}</p>
       </Notice>
       <ErrorNotice error={error} />
       <div className="dialog-actions">
-        <button className="button secondary" type="button" disabled={opening} onClick={() => setTarget(undefined)}>Отмена</button>
+        <button className="button secondary" type="button" disabled={opening} onClick={() => setTarget(undefined)}>{t("Отмена")}</button>
         <button className="button primary" type="button" disabled={opening} onClick={() => void proceed()}>
-          {opening ? "Открываем…" : "Продолжить"}
+          {opening ? t("Открываем…") : t("Продолжить")}
         </button>
       </div>
     </Modal>}
@@ -185,17 +195,18 @@ function ServiceLinks({ links, demo }: { links: NonNullable<Session["links"]>; d
 function EtlWorkspace({ reports, readAirflow, triggerAirflow, demo }: {
   reports: boolean; readAirflow: boolean; triggerAirflow: boolean; demo: boolean;
 }) {
+  const { t } = useI18n();
   const airflow = readAirflow || triggerAirflow;
   const [section, setSection] = useState<"reports" | "airflow">(reports ? "reports" : "airflow");
 
   return <>
     <div className="page-title etl-heading">
-      <div><h1>{sections.etl.title}</h1><p>{sections.etl.description}</p></div>
-      <div className="actions etl-actions" role="group" aria-label="Разделы ETL">
+      <div><h1>{t(sections.etl.title)}</h1><p>{t(sections.etl.description)}</p></div>
+      <div className="actions etl-actions" role="group" aria-label={t("Разделы ETL")}>
         {reports && <button type="button" className="button secondary" aria-pressed={section === "reports"}
-          onClick={() => setSection("reports")}>Отчёты по файлам партнёров<Icon name="report" /></button>}
+          onClick={() => setSection("reports")}>{t("Отчёты по файлам партнёров")}<Icon name="report" /></button>}
         {airflow && <button type="button" className="button secondary" aria-pressed={section === "airflow"}
-          onClick={() => setSection("airflow")}>Отчеты по запускам AIRFLOW
+          onClick={() => setSection("airflow")}>{t("Отчеты по запускам AIRFLOW")}
           <Image className="airflow-mark" src="/airflow-icon.svg" alt="" width={18} height={18} unoptimized />
         </button>}
       </div>
@@ -214,6 +225,7 @@ function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
   onCancel: () => void;
   onSuccess: () => void;
 }) {
+  const { t } = useI18n();
   const [error, setError] = useState<Error>();
   const [loading, setLoading] = useState(false);
   async function login(event: FormEvent<HTMLFormElement>) {
@@ -230,39 +242,38 @@ function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
     }
   }
   return <form onSubmit={(event) => void login(event)} className="dialog-form">
-    {demo ? <p className="hint">Данные для входа есть в разделе{" "}
-      <button type="button" className="text-button" onClick={onDemo}>«{sections.demo.title}»</button>.</p>
-      : <p className="hint">Логин и пароль выдаёт администратор установки.</p>}
-    <label>Логин<input name="login" autoComplete="username" defaultValue={prefill?.login} required /></label>
-    <label>Пароль<input name="password" type="password" autoComplete="current-password" defaultValue={prefill?.password} required /></label>
+    {demo ? <p className="hint">{t("Данные для входа есть в разделе")}{" "}
+      <button type="button" className="text-button" onClick={onDemo}>«{t(sections.demo.title)}»</button>.</p>
+      : <p className="hint">{t("Логин и пароль выдаёт администратор установки.")}</p>}
+    <label>{t("Логин")}<input name="login" autoComplete="username" defaultValue={prefill?.login} required /></label>
+    <label>{t("Пароль")}<input name="password" type="password" autoComplete="current-password" defaultValue={prefill?.password} required /></label>
     <ErrorNotice error={error} />
     <div className="dialog-actions">
-      <button type="button" className="button secondary" onClick={onCancel}>Отмена</button>
-      <button type="submit" className="button primary" disabled={loading}>{loading ? "Входим…" : "Войти"}</button>
+      <button type="button" className="button secondary" onClick={onCancel}>{t("Отмена")}</button>
+      <button type="submit" className="button primary" disabled={loading}>{loading ? t("Входим…") : t("Войти")}</button>
     </div>
   </form>;
 }
 
 function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => void }) {
+  const { t } = useI18n();
   const credentials = useEndpoint<{ frontend: DemoAccount[]; airflow: DemoAccount[] }>("demo");
-  if (credentials.loading) return <Notice>Загружаем данные для входа…</Notice>;
+  if (credentials.loading) return <Notice>{t("Загружаем данные для входа…")}</Notice>;
   if (credentials.error) return <ErrorNotice error={credentials.error} />;
   const { frontend, airflow } = credentials.value;
   return <section className="surface demo-credentials">
-    <div className="surface-head"><h2>Вход в админ-панель</h2></div>
-    {airflow.length > 0 && <p className="hint">Администратор и специалист используют свои учётные записи
-      для входа в Airflow и чтения данных Oracle.</p>}
+    <div className="surface-head"><h2>{t("Вход в админ-панель")}</h2></div>
+    {airflow.length > 0 && <p className="hint">{t("Администратор и специалист используют свои учётные записи для входа в Airflow и чтения данных Oracle.")}</p>}
     <Notice tone="warning">
-      <p>Для быстрого заполнения полей учетных записей нажмите &apos;Войти&apos; справа от роли.{" "}
-        <strong>Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей,
-          учетные демо-записи должны быть полностью удалены из системы.</strong>{" "}Хэширование уже применяется.</p>
+      <p>{t("Для быстрого заполнения полей учетных записей нажмите 'Войти' справа от роли.")}{" "}
+        <strong>{t("Только для демонстрационных целей. Для рабочей версии - обязательная генерация сложных паролей, учетные демо-записи должны быть полностью удалены из системы.")}</strong>{" "}{t("Хэширование уже применяется.")}</p>
     </Notice>
-    <Table label="Вход в админ-панель" rows={frontend} rowKey={(row) => row.login}
-      empty="Данные для входа недоступны." columns={[
-        { label: "Роль", cell: (row) => row.description },
-        { label: "Логин", cell: (row) => <code>{row.login}</code> },
-        { label: "Действие", cell: (row) => <button type="button" className="text-button"
-          onClick={() => onChoose(row)}>Войти</button> },
+    <Table label={t("Вход в админ-панель")} rows={frontend} rowKey={(row) => row.login}
+      empty={t("Данные для входа недоступны.")} columns={[
+        { label: t("Роль"), cell: (row) => t(row.description) },
+        { label: t("Логин"), cell: (row) => <code>{row.login}</code> },
+        { label: t("Действие"), cell: (row) => <button type="button" className="text-button"
+          onClick={() => onChoose(row)}>{t("Войти")}</button> },
       ]} />
   </section>;
 }

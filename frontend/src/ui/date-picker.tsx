@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { calendarMonth, dayTitle, MAX_REPORT_END, minskDay, monthStart, monthTitle, moveMonth, TIME_ZONE, type DateRange } from "./calendar";
+import { calendarMonth, displayDate, MAX_REPORT_END, minskDay, monthStart, monthTitle, moveMonth, parseDateInput, TIME_ZONE, type DateRange } from "./calendar";
 import { Notice } from "./components";
 import { useEndpoint, useOperation } from "./query";
+import { useI18n } from "./i18n";
 
 export type CalendarReport = "files" | "attempts" | "calls" | "mart" | "history";
 export type CalendarScope = { report: "airflow"; revision?: number } | {
@@ -27,11 +28,20 @@ function placeCalendar(input: HTMLInputElement, popup: HTMLElement) {
 
 export function DatePicker({ id, name, label, initial, max = "9999-12-31", required, getScope }: {
   id: string; name: string; label: string; initial: string; max?: string; required?: boolean;
-  getScope: () => CalendarScope | undefined;
+  getScope?: () => CalendarScope | undefined;
 }) {
+  const { locale, t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState(initial);
+  const [draft, setDraft] = useState<string>();
+  const text = draft ?? displayDate(value, locale);
+  const parsed = parseDateInput(text);
+  const selected = parsed && parsed <= max ? parsed : "";
+  const format = t("ДД-ММ-ГГГГ");
+  const validation = !text.trim() ? (required ? t("Укажите дату.") : "")
+    : !parsed ? t("Введите корректную дату в формате {format}.", { format })
+      : parsed > max ? t("Введите дату не позднее {max}.", { max: displayDate(max, locale) }) : "";
   const [month, setMonth] = useState(() => monthStart(initial));
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<CalendarScope>();
@@ -50,6 +60,8 @@ export function DatePicker({ id, name, label, initial, max = "9999-12-31", requi
   const focusDay = dates.includes(activeDay) ? activeDay : dates[0];
   const today = minskDay();
 
+  useLayoutEffect(() => input.current?.setCustomValidity(validation), [validation]);
+
   useLayoutEffect(() => {
     const field = input.current;
     const calendar = popup.current;
@@ -62,15 +74,15 @@ export function DatePicker({ id, name, label, initial, max = "9999-12-31", requi
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, month, days.loading]);
+  }, [open, month, days.loading, locale]);
 
   function show() {
     const field = input.current;
     const calendar = popup.current;
     if (!field || !calendar || calendar.matches(":popover-open")) return;
-    setScope(getScope());
-    setMonth(monthStart(value));
-    setActiveDay(value);
+    setScope(getScope?.());
+    setMonth(monthStart(selected));
+    setActiveDay(selected);
     calendar.showPopover();
     placeCalendar(field, calendar);
   }
@@ -85,40 +97,47 @@ export function DatePicker({ id, name, label, initial, max = "9999-12-31", requi
 
   return <>
     <div className="calendar-input">
-      <input ref={input} id={id} type="date" name={name} required={required} min="0001-01-01" max={max} value={value}
+      <input type="hidden" name={name} value={selected} />
+      <input ref={input} id={id} type="text" data-date-field={name} required={required} value={text}
+        placeholder={format} autoComplete="off" spellCheck={false} maxLength={10}
         aria-haspopup="dialog" aria-controls={id + "-calendar"} aria-expanded={open}
-        onClick={(event) => { event.preventDefault(); show(); }}
-        onChange={(event) => setValue(event.target.value)}
+        onClick={show} onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (selected || !text.trim()) {
+            setValue(selected);
+            setDraft(undefined);
+          }
+        }}
         onKeyDown={(event) => { if (event.altKey && event.key === "ArrowDown") { event.preventDefault(); show(); } }} />
     </div>
-    <div ref={popup} id={id + "-calendar"} popover="auto" role="dialog" aria-label={"Календарь — " + label}
+    <div ref={popup} id={id + "-calendar"} popover="auto" role="dialog" aria-label={t("Календарь — {label}", { label })}
       className="calendar-popover" onToggle={(event) => setOpen(event.newState === "open")}>
       <div className="calendar-month">
-        <button type="button" className="button small secondary" aria-label="Предыдущий месяц" disabled={!previous}
+        <button type="button" className="button small secondary" aria-label={t("Предыдущий месяц")} disabled={!previous}
           onClick={() => { if (previous) setMonth(previous); }}>‹</button>
-        <strong aria-live="polite">{monthTitle(month)}</strong>
-        <button type="button" className="button small secondary" aria-label="Следующий месяц" disabled={!next}
+        <strong aria-live="polite">{monthTitle(month, locale)}</strong>
+        <button type="button" className="button small secondary" aria-label={t("Следующий месяц")} disabled={!next}
           onClick={() => { if (next) setMonth(next); }}>›</button>
       </div>
-      <div className="calendar-days" role="group" aria-label="Дни месяца">
-        {weekdays.map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}
+      <div className="calendar-days" role="group" aria-label={t("Дни месяца")}>
+        {weekdays.map((day) => <span className="calendar-weekday" key={day}>{t(day)}</span>)}
         {Array.from({ length: leading }, (_, index) => <span key={index} aria-hidden="true" />)}
         {dates.map((day, index) => <button key={day} type="button" disabled={day > max} className={"calendar-day" + (available.has(day) ? " has-data" : "")}
-          aria-label={dayTitle(day) + (available.has(day) ? ", есть данные" : "")}
-          aria-current={day === today ? "date" : undefined} aria-pressed={day === value}
+          aria-label={available.has(day) ? t("{date}, есть данные", { date: displayDate(day, locale) }) : displayDate(day, locale)}
+          aria-current={day === today ? "date" : undefined} aria-pressed={day === selected}
           tabIndex={day === focusDay ? 0 : -1} onFocus={() => setActiveDay(day)}
           onKeyDown={(event) => moveDay(event, index)} onClick={() => {
-            setValue(day); popup.current?.hidePopover(); input.current?.focus();
+            setValue(day); setDraft(undefined); popup.current?.hidePopover(); input.current?.focus();
           }}>
           {index + 1}
         </button>)}
       </div>
       <p className="calendar-legend hint" role="status">
-        {!scope ? "Укажите параметры отчёта, чтобы увидеть дни с данными."
-          : days.loading ? "Проверяем наличие данных…"
-            : days.error ? "Подсветка дней пока недоступна."
-              : available.size ? <><span className="calendar-swatch" aria-hidden="true" />День с данными</>
-                : "За этот месяц данных нет."}
+        {!scope ? t("Укажите параметры отчёта, чтобы увидеть дни с данными.")
+          : days.loading ? t("Проверяем наличие данных…")
+            : days.error ? t("Подсветка дней пока недоступна.")
+              : available.size ? <><span className="calendar-swatch" aria-hidden="true" />{t("День с данными")}</>
+                : t("За этот месяц данных нет.")}
       </p>
     </div>
   </>;
@@ -129,9 +148,10 @@ export function DateFilter({ value, scope, onChange, hint, beforeDates, children
   onChange: (next: DateRange, data: FormData) => void;
   hint?: string; beforeDates?: ReactNode; children?: ReactNode;
 }) {
+  const { t } = useI18n();
   const id = useId();
   const [error, setError] = useState("");
-  const periodHint = <p className="hint period-hint" id={id}>{TIME_ZONE} · {hint ?? "Обе даты входят в период."}</p>;
+  const periodHint = <p className="hint period-hint" id={id}>{TIME_ZONE} · {hint ?? t("Обе даты входят в период.")}</p>;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,18 +170,18 @@ export function DateFilter({ value, scope, onChange, hint, beforeDates, children
     <form className={beforeDates ? "toolbar report-period-filter" : "toolbar"} onSubmit={submit} aria-describedby={id}>
       {beforeDates}
       <div className="date-field">
-        <label htmlFor={id + "-from"}>С</label>
-        <DatePicker id={id + "-from"} name="from" label="С" initial={value.from} max={MAX_REPORT_END} required getScope={() => scope} />
+        <label htmlFor={id + "-from"}>{t("С")}</label>
+        <DatePicker id={id + "-from"} name="from" label={t("С")} initial={value.from} max={MAX_REPORT_END} required getScope={() => scope} />
       </div>
       <div className="date-field">
-        <label htmlFor={id + "-to"}>По</label>
-        <DatePicker id={id + "-to"} name="to" label="По" initial={value.to} max={MAX_REPORT_END} required getScope={() => scope} />
+        <label htmlFor={id + "-to"}>{t("По")}</label>
+        <DatePicker id={id + "-to"} name="to" label={t("По")} initial={value.to} max={MAX_REPORT_END} required getScope={() => scope} />
       </div>
       {children}
-      <button className="button secondary" type="submit">Применить</button>
+      <button className="button secondary" type="submit">{t("Применить")}</button>
       {beforeDates && periodHint}
     </form>
     {!beforeDates && periodHint}
-    {error && <Notice tone="error">{error}</Notice>}
+    {error && <Notice tone="error">{t(error)}</Notice>}
   </div>;
 }

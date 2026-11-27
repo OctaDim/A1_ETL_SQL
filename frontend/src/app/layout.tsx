@@ -1,12 +1,20 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
+import { LanguageProvider } from "../ui/i18n";
+import { LANGUAGE_COOKIE, PAGE_DESCRIPTION, translate, type Locale } from "../ui/translations";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "A1 ETL SQL",
-  description: "Рабочий интерфейс партнёрских загрузок, ETL и API",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await preferredLanguage();
+  return { title: "A1 ETL SQL", description: translate(locale, PAGE_DESCRIPTION) };
+}
 
-export default function RootLayout({ children }: { children: ReactNode }) {
-  return <html lang="ru"><body>{children}</body></html>;
+async function preferredLanguage(): Promise<Locale> {
+  return (await cookies()).get(LANGUAGE_COOKIE)?.value === "en" ? "en" : "ru";
+}
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const locale = await preferredLanguage();
+  return <html lang={locale}><body><LanguageProvider initialLocale={locale}>{children}</LanguageProvider></body></html>;
 }

@@ -1,5 +1,7 @@
-import { TIME_ZONE } from "./calendar";
+import { formatTime } from "./calendar";
 import { Status, Table } from "./components";
+import { useI18n } from "./i18n";
+import type { Locale } from "./translations";
 
 export type ChargeSnapshot = Partial<{
   subscriber_id: string;
@@ -19,9 +21,7 @@ const parameters: { key: keyof ChargeSnapshot; label: string }[] = [
   { key: "source_file", label: "ID файла" },
 ];
 
-const callTime = new Intl.DateTimeFormat("ru-BY", { timeZone: TIME_ZONE, dateStyle: "medium", timeStyle: "medium" });
-
-function snapshotValue(snapshot: ChargeSnapshot | null, key: keyof ChargeSnapshot) {
+function snapshotValue(snapshot: ChargeSnapshot | null, key: keyof ChargeSnapshot, locale: Locale) {
   const value = snapshot?.[key];
   if (value == null) return "—";
   if (key === "status" && typeof value === "string") return <Status value={value} />;
@@ -29,7 +29,7 @@ function snapshotValue(snapshot: ChargeSnapshot | null, key: keyof ChargeSnapsho
     const time = new Date(value);
     if (!Number.isFinite(time.getTime())) return value;
     const fraction = value.match(/\.(\d+)/)?.[1].replace(/0+$/, "");
-    return <time dateTime={value} title={value}>{callTime.format(time)}{fraction && "," + fraction}</time>;
+    return <time dateTime={value} title={value}>{formatTime(value, locale, true)}{fraction && (locale === "en" ? "." : ",") + fraction}</time>;
   }
   return key === "subscriber_id" || key === "source_file" ? <code>{value}</code> : value;
 }
@@ -37,16 +37,17 @@ function snapshotValue(snapshot: ChargeSnapshot | null, key: keyof ChargeSnapsho
 export function ChargeComparison({ before, after, label = "Показать" }: {
   before: ChargeSnapshot | null; after: ChargeSnapshot; label?: string;
 }) {
+  const { locale, t } = useI18n();
   const rows = parameters.filter(({ key }) => before?.[key] != null || after[key] != null);
   return <details className="inline-details">
-    <summary>{label}</summary>
+    <summary>{t(label)}</summary>
     <div className="charge-comparison">
-      <Table label="Параметры начисления" rows={rows} rowKey={({ key }) => key}
-        empty="Значения начисления отсутствуют."
+      <Table label={t("Параметры начисления")} rows={rows} rowKey={({ key }) => key}
+        empty={t("Значения начисления отсутствуют.")}
         columns={[
-          { label: "Параметр", cell: ({ label }) => label },
-          { label: "До", cell: ({ key }) => snapshotValue(before, key) },
-          { label: "После", cell: ({ key }) => snapshotValue(after, key) },
+          { label: t("Параметр"), cell: ({ label }) => t(label) },
+          { label: t("До"), cell: ({ key }) => snapshotValue(before, key, locale) },
+          { label: t("После"), cell: ({ key }) => snapshotValue(after, key, locale) },
         ]} />
     </div>
   </details>;

@@ -13,6 +13,7 @@ if (web.protocol !== "http:" || web.hostname !== "127.0.0.1" || web.pathname !==
 const origin = web.origin;
 let stage = "запуск браузера";
 const privateValues = [];
+const russianDate = (iso) => iso.split("-").reverse().join("-");
 const bff = "/api/bff/";
 const demoTab = "Демонстрационный вход в ETL-API";
 const identities = {
@@ -219,7 +220,7 @@ try {
   assert.equal((await (await page.request.get(bff + "session")).json()).links, null);
   assert.equal(await page.locator("#panel-partners .context-code").innerText(), "local-demo-a");
   const calendarToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Minsk", dateStyle: "short" }).format(new Date());
-  const uploadFrom = page.locator('#panel-partners input[name="from"]');
+  const uploadFrom = page.locator('#panel-partners input[data-date-field="from"]');
   await uploadFrom.fill(calendarToday);
   await uploadFrom.click();
   let datesDialog = page.getByRole("dialog", { name: "Календарь — С", exact: true });
@@ -260,8 +261,8 @@ try {
   });
   assert.equal(await csvBody.locator(".attention-value").count(), 0);
   await page.locator(".operation-list").getByText("Загрузки партнёра", { exact: true }).click();
-  const from = page.locator('#panel-catalog input[name="from"]');
-  await page.locator('#panel-catalog input[name="to"]').fill(await from.inputValue());
+  const from = page.locator('#panel-catalog input[data-date-field="from"]');
+  await page.locator('#panel-catalog input[data-date-field="to"]').fill(await from.inputValue());
   await page.getByRole("button", { name: "Выполнить запрос" }).click();
   const rejectedRequest = page.getByRole("alert").filter({ hasText: "HTTP 422" });
   assert.equal(await rejectedRequest.locator(".attention-error").innerText(), "HTTP 422");
@@ -355,17 +356,17 @@ try {
     await page.getByRole("button", { name: "Загрузить файлы", exact: true }).click();
     await uploadRow(invalidName).getByText("В очереди на отправку", { exact: true }).waitFor();
     assert.equal(await uploadRow(invalidName).getByRole("progressbar").getAttribute("value"), "0");
-    const refreshList = partnerPanel.getByRole("button", { name: "Обновить список", exact: true });
-    await refreshList.evaluate((button) => button.scrollIntoView({ block: "start" }));
+    await page.evaluate(() => window.scrollTo(0, Math.floor((document.documentElement.scrollHeight - innerHeight) / 2)));
     const listScroll = await scrollAfterPaint(page);
+    assert.ok(listScroll > 0);
     const orderedRefresh = page.waitForRequest((request) => listPath(new URL(request.url())) &&
       request.postDataJSON().params.order === "newest", { timeout: 12000 });
     releaseUpload();
     await orderedRefresh;
     await firstListedFile.filter({ hasText: filename }).waitFor();
     assert.equal(await scrollAfterPaint(page), listScroll);
-    assert.equal(await partnerFrom.inputValue(), startDay);
-    assert.equal(await partnerTo.inputValue(), endDay);
+    assert.equal(await partnerFrom.inputValue(), russianDate(startDay));
+    assert.equal(await partnerTo.inputValue(), russianDate(endDay));
     await page.getByRole("tab", { name: "API", exact: true }).click();
   } finally {
     releaseUpload();
@@ -526,7 +527,7 @@ try {
   assert.equal(await page.locator('label:has(input[name="offset"]) code').innerText(), "offset");
   await catalogPicker.selectOption({ label: "local-demo-a" });
   assert.equal(await catalogPicker.inputValue(), "local-demo");
-  const apiFrom = page.locator('#panel-catalog input[name="from"]');
+  const apiFrom = page.locator('#panel-catalog input[data-date-field="from"]');
   await apiFrom.fill(calendarToday);
   await apiFrom.click();
   const apiDates = page.getByRole("dialog", { name: "Календарь — from", exact: true });
@@ -535,18 +536,44 @@ try {
   await apiDates.waitFor({ state: "hidden" });
   await page.locator(".operation-list").getByText("Загрузить файл партнёра", { exact: true }).click();
   assert.equal(await page.locator('label:has(select[name="X-A1-Upload-Partner"]) code').innerText(), "X-A1-Upload-Partner");
-  assert.equal(await page.locator('label:has(input[type="file"][name="body"]) code').innerText(), "body");
+  assert.equal(await page.locator('#panel-catalog input[type="file"][name="body"]')
+    .evaluate((input) => input.labels[0].textContent), "body");
   assert.equal((await uploadTo()).status(), 422);
   assert.equal((await uploadTo("unknown-partner")).status(), 422);
   await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
   const adminUpload = page.getByRole("button", { name: "Загрузить файлы", exact: true });
-  assert.equal(await adminUpload.isDisabled(), true);
+  assert.ok(await adminUpload.isEnabled());
+  const missingFields = page.getByRole("dialog", { name: "Заполните обязательные поля", exact: true });
+  async function expectMissingUploadFields(fields) {
+    await adminUpload.click();
+    await missingFields.waitFor();
+    assert.deepEqual(await missingFields.getByRole("listitem").allTextContents(), fields);
+    await missingFields.getByRole("button", { name: "Закрыть", exact: true }).click();
+  }
+  await expectMissingUploadFields(["Партнёр для загрузки", "Файлы для ETL"]);
   const uploadPicker = page.getByLabel("Партнёр для загрузки");
   assert.equal(await uploadPicker.locator('option[value="local-demo"]').textContent(), "local-demo-a");
+  const uploadFields = page.locator(".upload-form");
+  const uploadViewport = page.viewportSize();
+  for (const width of [uploadViewport.width, 430, 320]) {
+    await page.setViewportSize({ width, height: uploadViewport.height });
+    const [partnerInput, filesInput] = await Promise.all([
+      uploadPicker.boundingBox(), uploadFields.locator(".file-picker-control").boundingBox(),
+    ]);
+    assert.ok(Math.abs(partnerInput.width - filesInput.width) < 1);
+    if (width === 320) assert.ok(filesInput.y >= partnerInput.y + partnerInput.height);
+  }
+  await page.setViewportSize(uploadViewport);
   await uploadPicker.selectOption({ label: "local-demo-b" });
+  await expectMissingUploadFields(["Файлы для ETL"]);
+  await uploadPicker.selectOption("");
   const adminFilename = `admin-demo-${tag}.csv`;
-  await page.getByLabel("Файлы для ETL", { exact: true }).setInputFiles({ ...file, name: adminFilename,
+  const adminFile = page.getByLabel("Файлы для ETL", { exact: true });
+  await adminFile.setInputFiles({ ...file, name: adminFilename,
     buffer: Buffer.from(csv.toString().replaceAll(tag, "admin-" + tag)) });
+  await expectMissingUploadFields(["Партнёр для загрузки"]);
+  await uploadPicker.selectOption({ label: "local-demo-b" });
+  assert.deepEqual(await adminFile.evaluate((input) => [...input.files].map(({ name }) => name)), [adminFilename]);
   const acceptedByAdmin = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/api/bff/app/partner-upload"));
   await adminUpload.click();
@@ -581,7 +608,7 @@ try {
   assert.equal(await reportsButton.getAttribute("aria-pressed"), "true");
   assert.equal(await reportsButton.locator('.icon[aria-hidden="true"]').innerText(), "▥");
   for (const field of ["from", "to"]) {
-    const date = page.locator(`#panel-etl input[type="date"][name="${field}"]:visible`);
+    const date = page.locator(`#panel-etl input[data-date-field="${field}"]:visible`);
     assert.ok(await date.evaluate((input) =>
       input.getBoundingClientRect().left > input.labels[0].getBoundingClientRect().right));
   }
@@ -590,18 +617,21 @@ try {
   assert.deepEqual(await partnerPicker.locator("option").allTextContents(), ["local-demo-a", "local-demo-b"]);
   const reportChoices = page.getByRole("group", { name: "Вид отчёта", exact: true });
   const [partnerField, fromField, toField, choicesBox] = await Promise.all([
-    partnerPicker, page.locator('#panel-etl input[name="from"]:visible'),
-    page.locator('#panel-etl input[name="to"]:visible'), reportChoices,
+    partnerPicker, page.locator('#panel-etl input[data-date-field="from"]:visible'),
+    page.locator('#panel-etl input[data-date-field="to"]:visible'), reportChoices,
   ].map((element) => element.boundingBox()));
   assert.ok(partnerField.x + partnerField.width < fromField.x && fromField.x + fromField.width < toField.x);
   const filterBottom = partnerField.y + partnerField.height;
   assert.ok([fromField, toField].every((field) => Math.abs(field.y + field.height - filterBottom) < 1));
   assert.ok(Math.abs(choicesBox.x - partnerField.x) < 1 && choicesBox.y > filterBottom);
   const periodHint = page.getByText("Europe/Minsk · Обе даты входят в период.", { exact: true });
-  const reportFrom = page.locator('#panel-etl input[name="from"]:visible');
+  const reportFrom = page.locator('#panel-etl input[data-date-field="from"]:visible');
   const dateFieldBox = () => reportFrom.locator("xpath=ancestor::div[contains(@class,'date-field')]").boundingBox();
   const desktopHint = await periodHint.boundingBox();
   assert.ok(Math.abs(desktopHint.x - (await dateFieldBox()).x) < 1 && desktopHint.y > filterBottom);
+  assert.ok(desktopHint.y - filterBottom <= 5);
+  assert.ok(choicesBox.y - (desktopHint.y + desktopHint.height) <= 12);
+  assert.equal(await periodHint.evaluate((element) => getComputedStyle(element).fontSize), "12px");
   const reportButtons = reportChoices.getByRole("button");
   assert.deepEqual(await reportButtons.allTextContents(), [
     "Файлы", "Попытки и качество", "Успешные записи", "Витрина начислений", "История корректировок",
@@ -618,7 +648,16 @@ try {
   const narrowHint = await periodHint.boundingBox();
   const narrowDates = await dateFieldBox();
   assert.ok(Math.abs(narrowHint.x - narrowDates.x) < 1 && narrowHint.y > narrowDates.y + narrowDates.height);
+  assert.ok(narrowHint.y - (narrowDates.y + narrowDates.height) <= 5);
   await page.setViewportSize(desktopViewport);
+  await reportChoices.getByRole("button", { name: "История корректировок", exact: true }).click();
+  const historyHint = page.getByText("Europe/Minsk · По дате изменения. Обе даты входят в период.", { exact: true });
+  await historyHint.waitFor();
+  const [historyDates, historyNote, historyChoices] = await Promise.all([dateFieldBox(), historyHint.boundingBox(), reportChoices.boundingBox()]);
+  assert.ok(historyNote.y - (historyDates.y + historyDates.height) <= 5);
+  assert.ok(historyChoices.y - (historyNote.y + historyNote.height) <= 12);
+  assert.equal(await historyHint.evaluate((element) => getComputedStyle(element).fontSize), "12px");
+  await reportChoices.getByRole("button", { name: "Файлы", exact: true }).click();
   const latest = (await files({ order: "newest", limit: "1" }, "local-demo"))[0];
   const firstFile = page.getByRole("table", { name: "Файлы" }).locator('tbody tr[data-selected="true"]');
   const report = page.getByRole("region", { name: "Отчёт по файлу" });
@@ -730,8 +769,8 @@ try {
   await uploadRow(invalidName).getByText("Ошибка файла", { exact: true }).waitFor();
   await partnerList.getByRole("row").filter({ hasText: filename }).getByText("Обработан", { exact: true }).waitFor();
   await partnerList.getByRole("row").filter({ hasText: invalidName }).getByText("Ошибка файла", { exact: true }).waitFor();
-  assert.equal(await partnerFrom.inputValue(), startDay);
-  assert.equal(await partnerTo.inputValue(), endDay);
+  assert.equal(await partnerFrom.inputValue(), russianDate(startDay));
+  assert.equal(await partnerTo.inputValue(), russianDate(endDay));
   await partnerObserver.close();
 
   stage = "сводки по абонентам, корректировки и ошибки в автоматически созданных CSV";
@@ -890,19 +929,19 @@ try {
   await reportChoices.getByRole("button", { name: "Успешные записи", exact: true }).click();
   assert.equal(await reportChoices.getByRole("button", { pressed: true }).innerText(), "Успешные записи");
   await page.locator('input[name="reportFilter"]').fill(subscriber);
-  const callFrom = page.locator('#panel-etl input[name="from"]:visible');
-  await callFrom.fill("2026-11-15");
+  const callFrom = page.locator('#panel-etl input[data-date-field="from"]:visible');
+  await callFrom.fill("15-11-2026");
   await callFrom.click();
   await datesDialog.locator(".calendar-day.has-data").first().waitFor();
   assert.deepEqual(await datesDialog.locator(".calendar-day.has-data").allTextContents(), ["1"]);
   await datesDialog.locator(".calendar-day.has-data").click();
-  assert.equal(await callFrom.inputValue(), "2026-11-01");
-  const callTo = page.locator('#panel-etl input[name="to"]:visible');
+  assert.equal(await callFrom.inputValue(), "01-11-2026");
+  const callTo = page.locator('#panel-etl input[data-date-field="to"]:visible');
   assert.equal(await callTo.evaluate((input) => input.labels[0].textContent), "По");
   await callTo.fill("2026-11-15");
   await callTo.click();
   await page.getByRole("dialog", { name: "Календарь — По" }).locator(".calendar-day.has-data").click();
-  assert.equal(await callTo.inputValue(), "2026-11-01");
+  assert.equal(await callTo.inputValue(), "01-11-2026");
   const applyPeriod = page.getByRole("button", { name: "Применить", exact: true });
   const callsResponse = page.waitForResponse((response) =>
     response.url().endsWith("/api/bff/app/partner-calls")
@@ -1068,7 +1107,80 @@ try {
   await completedWarning.waitFor();
   stage = "каталог специалиста";
   await catalogue({ healthChecks: staffChecks, upload: false, forbidden: ["Готовность приёма файлов"] });
-  console.log("PASS браузер: вход, CSV, обрыв загрузки, изоляция, ручной DAG, статус и отчёт Oracle");
+
+  stage = "EN/RU без перезагрузки, английские отчёты и сохранение языка";
+  assert.equal(await page.locator("html").getAttribute("lang"), "ru");
+  const language = page.getByRole("group", { name: "Язык интерфейса", exact: true });
+  const signOutBox = await page.getByRole("button", { name: "Выйти", exact: true }).boundingBox();
+  assert.ok((await language.boundingBox()).x >= signOutBox.x + signOutBox.width);
+  await language.getByRole("button", { name: "English", exact: true }).click();
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  await page.getByRole("heading", { name: "API catalog", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Airflow health", exact: true }).waitFor();
+  await page.locator("#panel-catalog .operation-view p").filter({
+    hasText: "Availability of the Airflow API, metadata database, scheduler, DAG processor, and partner_charges.",
+  }).waitFor();
+  await page.getByRole("tab", { name: "ETL", exact: true }).click();
+  await page.getByRole("heading", { name: "Partner file reports", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Airflow run reports", exact: true }).click();
+  await page.getByRole("table", { name: "Airflow run history", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Schedule automatic processing", exact: true }).click();
+  const englishSchedule = page.getByRole("dialog", { name: "Schedule automatic processing", exact: true });
+  await englishSchedule.getByText("Processing runs daily in the Europe/Minsk time zone.", { exact: true }).waitFor();
+  await englishSchedule.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("tab", { name: "ETL-API demo sign-in", exact: true, selected: true }).waitFor();
+  await page.reload();
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  const demoEnglish = page.getByRole("table", { name: "Admin console sign-in", exact: true });
+  const demoPartner = demoEnglish.getByRole("row").filter({ hasText: "partner-111" });
+  await demoPartner.getByText("A1 Partner (Test)", { exact: true }).waitFor();
+  await demoPartner.getByRole("button", { name: "Sign in", exact: true }).click();
+  const englishLogin = page.getByRole("dialog", { name: "Sign in to A1 ETL SQL", exact: true });
+  assert.equal(await englishLogin.getByLabel("Username", { exact: true }).inputValue(), "partner-111");
+  await englishLogin.getByRole("button", { name: "Sign in", exact: true }).click();
+
+  stage = "английский интерфейс сохраняет имена файлов и значения в ответах";
+  const englishPartners = page.locator("#panel-partners");
+  await englishPartners.getByRole("heading", { name: "New upload", exact: true }).waitFor();
+  await englishPartners.getByRole("button", { name: "Upload files", exact: true }).click();
+  const englishMissing = page.getByRole("dialog", { name: "Complete the required fields", exact: true });
+  await englishMissing.waitFor();
+  assert.deepEqual(await englishMissing.getByRole("listitem").allTextContents(), ["Files for ETL"]);
+  await englishMissing.getByRole("button", { name: "Close", exact: true }).click();
+  const englishFile = englishPartners.getByLabel("Files for ETL", { exact: true });
+  await englishFile.setInputFiles(file);
+  assert.equal(await englishPartners.locator(".file-picker-selection").innerText(), filename);
+  const englishFrom = englishPartners.getByLabel("From", { exact: true });
+  assert.match(await englishFrom.inputValue(), /^\d{4}-\d{2}-\d{2}$/);
+  await englishFrom.click();
+  const englishCalendar = page.getByRole("dialog", { name: "Calendar — From", exact: true });
+  await englishCalendar.getByRole("button", { name: "Next month", exact: true }).waitFor();
+  await englishCalendar.getByText("Mon", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await englishPartners.getByRole("table", { name: "Partner uploads", exact: true })
+    .getByRole("button", { name: filename, exact: true }).click();
+  const fileReportEnglish = englishPartners.getByRole("region", { name: "File report", exact: true });
+  await fileReportEnglish.getByRole("heading", { name: filename, exact: true }).waitFor();
+  await fileReportEnglish.getByRole("heading", { name: "Data quality", exact: true }).waitFor();
+  assert.match(await fileReportEnglish.locator(".detail-meta").innerText(), /\b\d{4}-\d{2}-\d{2} \d{2}:\d{2}\b/);
+  await fileReportEnglish.getByText("Negative duration", { exact: true }).first().waitFor();
+  await page.getByRole("tab", { name: "API", exact: true }).click();
+  await page.getByRole("heading", { name: "CSV summary", exact: true }).waitFor();
+  const russianSubscriber = "Абонент";
+  await page.locator('#panel-catalog input[type="file"][name="file"]').setInputFiles({
+    ...file, buffer: Buffer.from(csv.toString().replaceAll(subscriber, russianSubscriber)),
+  });
+  await page.getByRole("button", { name: "Run request", exact: true }).click();
+  const englishResponse = page.getByLabel("Response body", { exact: true });
+  await englishResponse.waitFor();
+  assert.equal(JSON.parse(await englishResponse.textContent()).subscriber_summary[0].subscriber_id, russianSubscriber);
+  await page.getByRole("button", { name: "Русский", exact: true }).click();
+  assert.equal(await page.locator("html").getAttribute("lang"), "ru");
+  await page.getByRole("heading", { name: "Сводка по CSV", exact: true }).waitFor();
+  assert.equal(JSON.parse(await page.getByLabel("Тело ответа", { exact: true }).textContent())
+    .subscriber_summary[0].subscriber_id, russianSubscriber);
+  console.log("PASS браузер: вход, CSV, обрыв загрузки, изоляция, ручной DAG, отчёт Oracle и EN/RU");
 } catch (error) {
   let message = error instanceof Error ? error.message : "";
   for (const value of privateValues) message = message.replaceAll(value, "[redacted]");

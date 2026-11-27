@@ -111,6 +111,23 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .identity-name { display: grid; min-width: 0; overflow-wrap: anywhere; font-size: .875rem; line-height: 1.25; }
 .identity-name small, .identity-login { color: #b9cdd0; font-family: var(--mono); margin-block-start: .2rem; }
 .identity-login { font-size: .75rem; }
+.language-switch {
+  display: inline-flex;
+  flex: none;
+  padding: .12rem;
+  border: 1px solid #718d94;
+  border-radius: .4rem;
+}
+.language-switch button {
+  border: 0;
+  border-radius: .25rem;
+  background: transparent;
+  color: #e0eeef;
+  padding: .25rem .38rem;
+  font-size: .75rem;
+  font-weight: 700;
+}
+.language-switch button[aria-pressed="true"] { background: #c9efdf; color: #142d34; }
 .nav-bar { background: var(--surface); border-block-end: 1px solid var(--border); }
 .workspace-navigation { display: flex; overflow-x: auto; padding-block-start: .2rem; }
 .workspace-tabs, .workspace-links { display: flex; flex: none; }
@@ -248,28 +265,26 @@ input:not([type=file]), select {
   padding: .22rem .6rem;
 }
 select { padding-inline-end: 1.4rem; }
-input[type=file] {
-  width: 100%;
+.file-picker { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; min-inline-size: 0; gap: .28rem; }
+.file-picker .file-picker-control {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
   min-height: var(--control-height);
   padding: .15rem .3rem;
   border: 1px solid var(--border-strong);
   border-radius: .4rem;
   background: var(--canvas);
-}
-input::file-selector-button {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: .275rem;
-  color: var(--ink);
-  font: inherit;
-  font-size: .85em;
-  padding: .12rem .45rem;
-  margin-inline-end: .45rem;
   cursor: pointer;
 }
+.file-picker input:focus-visible + .file-picker-control { outline: 2px solid var(--primary); outline-offset: 2px; }
+.file-picker input:disabled + .file-picker-control { cursor: default; opacity: .58; }
+.file-picker-control > .button { flex: none; white-space: nowrap; }
+.file-picker-selection { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 450; }
 .toolbar, .upload-form { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; margin-block-end: .65rem; }
 .toolbar label { flex: 0 1 12rem; }
 .upload-results { margin-block-start: .8rem; }
+.upload-missing-fields { margin: 0; padding-inline-start: 1.3rem; }
 .upload-filename { overflow-wrap: anywhere; }
 .upload-progress { display: flex; align-items: center; gap: .45rem; font-variant-numeric: tabular-nums; }
 .upload-progress progress { width: 7rem; accent-color: var(--primary); }
@@ -277,13 +292,15 @@ input::file-selector-button {
 .filter .date-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .4rem; }
 .date-field, .catalog-date-field { flex: 0 1 12rem; min-width: 0; }
 .catalog-date-field { display: grid; gap: .28rem; }
-.calendar-input input::-webkit-calendar-picker-indicator { display: none; }
-.calendar-input input { cursor: pointer; }
-.upload-form label { flex: 1 1 16rem; }
-.filter { margin-block-end: .95rem; }
+.calendar-input input { font-variant-numeric: tabular-nums; }
+.upload-form > :is(label, .file-picker) { flex: 1 1 11rem; min-inline-size: 0; }
+.filter { margin-block-end: .4rem; }
+.filter .toolbar { margin-block-end: .2rem; }
+.filter .period-hint { margin-block: 0; font-size: .75rem; line-height: 1.35; }
 .report-period-filter {
   display: grid;
   grid-template-columns: minmax(0, 15rem) repeat(3, minmax(0, 12rem)) max-content;
+  row-gap: .2rem;
 }
 .report-period-filter > .period-hint { grid-column: 2 / 4; grid-row: 2; }
 .report-period-filter > button { justify-self: start; }
@@ -462,7 +479,7 @@ td .file-link { min-inline-size: 10rem; }
 .catalog-description dt { font-weight: 650; font-size: .85rem; }
 .catalog-description dd { margin: .15rem 0; color: var(--muted); font-size: .85rem; }
 .catalog-fields { margin-block-end: .8rem; }
-.catalog-fields label:has(input[type=file]) { flex-basis: 100%; }
+.catalog-fields > .file-picker { flex-basis: 100%; }
 .required { font-size: .73rem; color: var(--muted); }
 .api-result { margin-block-start: 1rem; }
 .payload {

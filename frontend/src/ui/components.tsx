@@ -1,5 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { BrowserError } from "./client";
+import { useI18n } from "./i18n";
+import { translateDiagnostic } from "./translations";
 
 type IconName = "files" | "report" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "out" | "chevron" | "refresh" | "arrow";
 
@@ -17,6 +19,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
   value: T;
   onChange: (next: T) => void;
 }) {
+  const { t } = useI18n();
   function handleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const steps: Record<string, number> = {
       ArrowLeft: (index + tabs.length - 1) % tabs.length,
@@ -30,7 +33,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
     items?.item(steps[event.key])?.focus();
   }
 
-  return <div className="workspace-tabs" role="tablist" aria-label="Рабочие разделы">
+  return <div className="workspace-tabs" role="tablist" aria-label={t("Рабочие разделы")}>
     {tabs.map(({ id, label, icon }, index) => (
       <button key={id} type="button" id={"tab-" + id} role="tab" aria-selected={id === value}
         aria-controls={"panel-" + id} tabIndex={id === value ? 0 : -1}
@@ -65,7 +68,10 @@ const statuses: Record<string, [label: string, tone: string]> = {
 };
 
 export function Status({ value }: { value?: string | null }) {
-  const [label, tone] = value ? (statuses[value] ?? [value, "slate"]) : ["Без статуса", "slate"];
+  const { t } = useI18n();
+  const known = value && Object.hasOwn(statuses, value) ? statuses[value] : undefined;
+  const label = known ? t(known[0]) : value || t("Без статуса");
+  const tone = known?.[1] ?? "slate";
   return <span className={"status status-" + tone} data-status={value ?? undefined}>
     <span className="status-dot" aria-hidden="true" />{label}
   </span>;
@@ -86,6 +92,28 @@ export function RejectedCount({ value }: { value: number }) {
   return <AttentionValue tone={value > 0 ? "error" : undefined}>{value}</AttentionValue>;
 }
 
+export function FilePicker({ label, name, multiple, required, disabled }: {
+  label: ReactNode; name: string; multiple?: boolean; required?: boolean; disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  const [names, setNames] = useState<string[]>([]);
+  const prompt = t(multiple ? "Выбрать файлы" : "Выбрать файл");
+  const selection = names.length === 0 ? t(multiple ? "Файлы не выбраны" : "Файл не выбран")
+    : names.length === 1 ? names[0] : t("Файлов выбрано: {count}", { count: names.length });
+
+  return <div className="file-picker">
+    <label id={id + "-label"} htmlFor={id}>{label}</label>
+    <input className="sr-only" id={id} name={name} type="file" multiple={multiple} required={required} disabled={disabled}
+      aria-labelledby={id + "-label"} aria-describedby={id + "-selection"}
+      onChange={(event) => setNames(Array.from(event.currentTarget.files ?? [], ({ name }) => name))} />
+    <label className="file-picker-control" htmlFor={id}>
+      <span className="button secondary small" aria-hidden="true">{prompt}</span>
+      <span id={id + "-selection"} className="file-picker-selection" title={names.length === 1 ? names[0] : undefined}>{selection}</span>
+    </label>
+  </div>;
+}
+
 export function Notice({ children, tone = "neutral" }: {
   children: ReactNode; tone?: "neutral" | "error" | "success" | "warning";
 }) {
@@ -93,9 +121,10 @@ export function Notice({ children, tone = "neutral" }: {
 }
 
 export function Timing({ milliseconds }: { milliseconds?: number | null }) {
+  const { t } = useI18n();
   if (milliseconds === undefined) return null;
   return <span className="timing">
-    {milliseconds === null ? "Замер Oracle отсутствует" : <>Oracle DB - <strong>{milliseconds}</strong> мс</>}
+    {milliseconds === null ? t("Замер Oracle отсутствует") : <>Oracle DB - <strong>{milliseconds}</strong>{" " + t("мс")}</>}
   </span>;
 }
 
@@ -111,6 +140,7 @@ export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selecte
   selectedKey?: string | number;
   empty?: string;
 }) {
+  const { t } = useI18n();
   const scrollPort = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
 
@@ -137,17 +167,17 @@ export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selecte
     return () => observer.disconnect();
   }, [rows]);
 
-  if (rows.length === 0) return <Notice>{empty}</Notice>;
+  if (rows.length === 0) return <Notice>{t(empty)}</Notice>;
   return <div ref={scrollPort} className="table-scroll" tabIndex={0} role="region" aria-label={label}>
     <table ref={tableRef}>
       <caption className="sr-only">{label}</caption>
-      <thead><tr>{columns.map(({ label, numeric }) => (
-        <th key={label} scope="col" className={numeric ? "numeric" : undefined}>{label}</th>
+      <thead><tr>{columns.map(({ label, numeric }, index) => (
+        <th key={index} scope="col" className={numeric ? "numeric" : undefined}>{label}</th>
       ))}</tr></thead>
       <tbody>{rows.map((row) => <tr key={rowKey(row)} className={rowClassName?.(row)}
         data-selected={rowKey(row) === selectedKey || undefined}>
-        {columns.map(({ label, numeric, cell }) => (
-          <td key={label} className={numeric ? "numeric" : undefined}>{cell(row)}</td>
+        {columns.map(({ numeric, cell }, index) => (
+          <td key={index} className={numeric ? "numeric" : undefined}>{cell(row)}</td>
         ))}
       </tr>)}</tbody>
     </table>
@@ -157,13 +187,14 @@ export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selecte
 export function Pager({ offset, size, count, onChange }: {
   offset: number; size: number; count: number; onChange: (offset: number) => void;
 }) {
+  const { t } = useI18n();
   if (!offset && count < size) return null;
-  return <div className="pager" role="group" aria-label="Страницы результатов">
-    <span>{count > 0 ? "Строки " + (offset + 1) + "–" + (offset + count) : "Нет строк на странице"}</span>
+  return <div className="pager" role="group" aria-label={t("Страницы результатов")}>
+    <span>{count > 0 ? t("Строки {from}–{to}", { from: offset + 1, to: offset + count }) : t("Нет строк на странице")}</span>
     <button className="button small secondary" type="button" disabled={!offset}
-      onClick={() => onChange(Math.max(0, offset - size))}>Назад</button>
+      onClick={() => onChange(Math.max(0, offset - size))}>{t("Назад")}</button>
     <button className="button small secondary" type="button" disabled={count < size}
-      onClick={() => onChange(offset + size)}>Далее</button>
+      onClick={() => onChange(offset + size)}>{t("Далее")}</button>
   </div>;
 }
 
@@ -189,10 +220,11 @@ export function Modal({ open, title, onClose, className, children }: {
 }
 
 export function ErrorNotice({ error, onRetry }: { error?: Error; onRetry?: () => void }) {
+  const { t } = useI18n();
   if (!error) return null;
   return <Notice tone="error">
     {error instanceof BrowserError && <AttentionValue tone="error">HTTP {error.status}</AttentionValue>}
-    <span>{error.message}</span>
-    {onRetry && <button className="button small secondary" type="button" onClick={onRetry}>Повторить</button>}
+    <span>{translateDiagnostic(t, error.message)}</span>
+    {onRetry && <button className="button small secondary" type="button" onClick={onRetry}>{t("Повторить")}</button>}
   </Notice>;
 }

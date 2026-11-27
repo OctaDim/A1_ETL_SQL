@@ -1,10 +1,11 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { apiDateRange, defaultReportDateRange } from "./calendar";
 import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
-import { AttentionValue, ErrorNotice, Icon, Notice, Timing } from "./components";
+import { AttentionValue, ErrorNotice, FilePicker, Icon, Notice, Timing } from "./components";
 import { DatePicker, type CalendarReport, type CalendarScope } from "./date-picker";
 import { JsonValues } from "./json-values";
 import { useEndpoint } from "./query";
+import { useI18n } from "./i18n";
 
 type ParameterSchema = {
   type?: string; format?: string; default?: unknown; minimum?: number; maximum?: number;
@@ -55,6 +56,7 @@ const periodReports: Record<string, CalendarReport> = {
 };
 
 export function Catalog({ user, demo, onLogin }: { user: User | null; demo: boolean; onLogin: () => void }) {
+  const { t } = useI18n();
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
@@ -62,27 +64,27 @@ export function Catalog({ user, demo, onLogin }: { user: User | null; demo: bool
   const operations = catalog.value?.operations ?? [];
   const needle = query.trim().toLowerCase();
   const visible = operations.filter((item) =>
-    [item.method, item.path, names[item.id] ?? item.title].join(" ").toLowerCase().includes(needle));
+    [item.method, item.path, t(names[item.id] ?? item.title), names[item.id] ?? item.title].join(" ").toLowerCase().includes(needle));
   const active = visible.find((item) => item.id === selected) ?? visible[0];
 
-  if (catalog.loading) return <Notice>Получаем каталог из OpenAPI…</Notice>;
+  if (catalog.loading) return <Notice>{t("Получаем каталог из OpenAPI…")}</Notice>;
   if (catalog.error) return <ErrorNotice error={catalog.error} onRetry={() => setRevision((value) => value + 1)} />;
   return <div className="catalog-layout">
     <aside className="surface catalog-index">
-      <div className="surface-head"><h2>Операции<span className="index-count">{operations.length}</span></h2></div>
-      {catalog.value?.degraded && <Notice tone="warning">Схема API недоступна. Доступны проверки готовности.
-        <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>Обновить</button>
+      <div className="surface-head"><h2>{t("Операции")}<span className="index-count">{operations.length}</span></h2></div>
+      {catalog.value?.degraded && <Notice tone="warning">{t("Схема API недоступна. Доступны проверки готовности.")}
+        <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>{t("Обновить")}</button>
       </Notice>}
-      <label className="catalog-search">Поиск по методу, пути или названию
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Например, /health" />
+      <label className="catalog-search">{t("Поиск по методу, пути или названию")}
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Например, /health")} />
       </label>
-      {visible.length === 0 && <Notice>Операции не найдены.</Notice>}
+      {visible.length === 0 && <Notice>{t("Операции не найдены.")}</Notice>}
       <ul className="operation-list">
         {visible.map((item) => <li key={item.id}>
           <button type="button" className="operation-item" aria-pressed={active?.id === item.id}
             onClick={() => setSelected(item.id)}>
             <span className={"method method-" + item.method.toLowerCase()}>{item.method}</span>
-            <span><strong>{names[item.id] ?? item.title}</strong><code>{item.path}</code></span>
+            <span><strong>{t(names[item.id] ?? item.title)}</strong><code>{item.path}</code></span>
           </button>
         </li>)}
       </ul>
@@ -92,6 +94,7 @@ export function Catalog({ user, demo, onLogin }: { user: User | null; demo: bool
 }
 
 function ParameterInput({ parameter, getScope }: { parameter: Parameter; getScope?: () => CalendarScope | undefined }) {
+  const { t } = useI18n();
   const id = useId();
   const schema = parameter.schema?.anyOf?.find(({ type }) => type !== "null") ?? parameter.schema;
   const values = schema?.enum ?? (schema?.type === "boolean" ? [true, false] : null);
@@ -101,29 +104,30 @@ function ParameterInput({ parameter, getScope }: { parameter: Parameter; getScop
       String(schema.default) : "";
   const type = schema?.format === "date" ? "date" :
     schema?.type === "integer" || schema?.type === "number" ? "number" : "text";
-  const label = <span><code>{parameter.name}</code>{parameter.required && <span className="required"> обязателен</span>}</span>;
-  if (type === "date" && getScope) return <div className="catalog-date-field">
+  const label = <span><code>{parameter.name}</code>{parameter.required && <span className="required">{" " + t("обязателен")}</span>}</span>;
+  if (type === "date") return <div className="catalog-date-field">
     <label htmlFor={id}>{label}</label>
     <DatePicker id={id} name={parameter.name} label={parameter.name} initial={defaultValue}
       required={parameter.required} getScope={getScope} />
-    {parameter.description && <small>{parameter.description}</small>}
+    {parameter.description && <small>{t(parameter.description)}</small>}
   </div>;
   return <label>
     {label}
     {values ? <select name={parameter.name} required={parameter.required} defaultValue={defaultValue}>
-      <option value="">Выберите значение</option>
+      <option value="">{t("Выберите значение")}</option>
       {values.map((value) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}
     </select> : <input name={parameter.name} type={type} required={parameter.required}
       defaultValue={defaultValue} min={type === "number" ? schema?.minimum : undefined} maxLength={schema?.maxLength}
       max={type === "number" ? schema?.maximum : undefined}
       step={schema?.type === "number" ? "any" : undefined} />}
-    {parameter.description && <small>{parameter.description}</small>}
+    {parameter.description && <small>{t(parameter.description)}</small>}
   </label>;
 }
 
 function OperationView({ operation, user, demo, onLogin }: {
   operation: Operation; user: User | null; demo: boolean; onLogin: () => void;
 }) {
+  const { t } = useI18n();
   const [result, setResult] = useState<AppResult<unknown>>();
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
@@ -184,30 +188,30 @@ function OperationView({ operation, user, demo, onLogin }: {
 
   return <div className="workspace-grid operation-view">
     <section className="surface">
-      <div className="surface-head"><h2>{names[operation.id] ?? operation.title}</h2></div>
+      <div className="surface-head"><h2>{t(names[operation.id] ?? operation.title)}</h2></div>
       <div className="endpoint-path">
         <span className={"method method-" + operation.method.toLowerCase()}>{operation.method}</span>
         <code>{operation.path}</code>
       </div>
-      {operation.description && <p>{operation.description}</p>}
-      <p className="hint"><strong>Доступ</strong> {permissions[uploadForPartner ? "partner.upload_all" : operation.permission] ?? operation.permission}</p>
+      {operation.description && <p>{t(operation.description)}</p>}
+      <p className="hint"><strong>{t("Доступ")}</strong> {t(permissions[uploadForPartner ? "partner.upload_all" : operation.permission] ?? operation.permission)}</p>
       {operation.parameters.length > 0 && <details className="catalog-description">
-        <summary>Параметры OpenAPI</summary>
+        <summary>{t("Параметры OpenAPI")}</summary>
         <dl>{operation.parameters.map((item) => <div key={item.in + ":" + item.name}>
-          <dt><code>{item.name}</code> · {item.in}{item.required ? " · обязательный" : ""}</dt>
-          <dd>{item.description ?? item.schema?.format ?? item.schema?.type ?? "—"}</dd>
+          <dt><code>{item.name}</code> · {item.in}{item.required ? " · " + t("обязательный") : ""}</dt>
+          <dd>{item.description ? t(item.description) : item.schema?.format ?? item.schema?.type ?? "—"}</dd>
         </div>)}</dl>
       </details>}
       <details className="catalog-description">
-        <summary>Пример запроса</summary><pre className="payload" tabIndex={0}>{operation.example}</pre>
+        <summary>{t("Пример запроса")}</summary><pre className="payload" tabIndex={0}>{operation.example}</pre>
       </details>
       <details className="catalog-description">
-        <summary>Ожидаемые ответы</summary>
+        <summary>{t("Ожидаемые ответы")}</summary>
         <dl>{operation.responses.map(({ status, description, example }) => {
           const tone = /^[45](?:\d{2}|XX)$/i.test(status) ? "error" : undefined;
           return <div key={status}>
             <dt><AttentionValue tone={tone}>HTTP {status}</AttentionValue></dt>
-            <dd><AttentionValue tone={tone}>{description}</AttentionValue></dd>
+            <dd><AttentionValue tone={tone}>{t(description)}</AttentionValue></dd>
             {example != null && <dd><pre className="payload" tabIndex={0}>
               <JsonValues value={example} health={operation.health} />
             </pre></dd>}
@@ -216,35 +220,35 @@ function OperationView({ operation, user, demo, onLogin }: {
       </details>
     </section>
     <section className="surface">
-      <div className="surface-head"><h2>Выполнить запрос</h2></div>
+      <div className="surface-head"><h2>{t("Выполнить запрос")}</h2></div>
       {operation.allowed ? <form ref={formRef} onSubmit={(event) => void send(event)}>
         <div className="toolbar catalog-fields">
           {fields.map((parameter) => <ParameterInput key={parameter.in + ":" + parameter.name} parameter={parameter}
             getScope={withCalendar ? calendarScope : undefined} />)}
           {selectPartner && <label><code>{partnerField}</code><select name={partnerField} required>
-            <option value="">Выберите партнёра</option>
+            <option value="">{t("Выберите партнёра")}</option>
             {choices?.map((id) => <option key={id} value={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>}
-          {operation.body === "file" && <label><code>{fileField}</code><input type="file" name={fileField} required /></label>}
+          {operation.body === "file" && <FilePicker label={<code>{fileField}</code>} name={fileField} required />}
         </div>
         <ErrorNotice error={partners.error} />
         <button type="submit" className="button primary"
           disabled={busy || (selectPartner && !choices?.length)}>
-          <Icon name="run" />{busy ? "Выполняем…" : "Выполнить запрос"}
+          <Icon name="run" />{busy ? t("Выполняем…") : t("Выполнить запрос")}
         </button>
-      </form> : <Notice>{user ? "У этой сессии нет доступа к операции." : "Войдите, чтобы выполнить защищённый запрос."}
-        {!user && <button type="button" className="button secondary small" onClick={onLogin}>Войти</button>}
+      </form> : <Notice>{user ? t("У этой сессии нет доступа к операции.") : t("Войдите, чтобы выполнить защищённый запрос.")}
+        {!user && <button type="button" className="button secondary small" onClick={onLogin}>{t("Войти")}</button>}
       </Notice>}
       <ErrorNotice error={error} />
       {result && <div className="api-result">
-        <div className="surface-head subsection-head"><h3>Ответ <AttentionValue tone={result.status >= 400 ? "error" : undefined}>
+        <div className="surface-head subsection-head"><h3>{t("Ответ") + " "}<AttentionValue tone={result.status >= 400 ? "error" : undefined}>
           HTTP {result.status}
         </AttentionValue></h3>
           {(!operation.health || result.db_elapsed_ms !== null) && <Timing milliseconds={result.db_elapsed_ms} />}</div>
         {operation.health && <Notice tone={result.status === 200 ? "success" : "error"}>
-          {result.status === 200 ? "Сервис готов." : "Сервис недоступен."}
+          {result.status === 200 ? t("Сервис готов.") : t("Сервис недоступен.")}
         </Notice>}
-        <pre className="payload" tabIndex={0} aria-label="Тело ответа"><JsonValues value={result.data} health={operation.health} /></pre>
+        <pre className="payload" tabIndex={0} aria-label={t("Тело ответа")}><JsonValues value={result.data} health={operation.health} /></pre>
       </div>}
     </section>
   </div>;

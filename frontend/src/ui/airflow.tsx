@@ -6,6 +6,8 @@ import { DateFilter } from "./date-picker";
 import { PAGE_SIZE } from "./file-detail";
 import { useEndpoint } from "./query";
 import { useDetailSelection } from "./use-detail-selection";
+import { useI18n } from "./i18n";
+import { translateDiagnostic, type Translate } from "./translations";
 
 type Run = {
   id: string; state: string; startDate: string | null; endDate: string | null;
@@ -16,12 +18,12 @@ type Task = {
   duration: number | null;
 };
 
-function durationLabel(seconds: number | null) {
+function durationLabel(seconds: number | null, t: Translate) {
   if (seconds === null || !Number.isFinite(seconds)) return "—";
   const total = Math.max(0, Math.round(seconds));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
-  return (hours ? hours + " ч " : "") + (minutes ? minutes + " мин " : "") + (total % 60) + " с";
+  return (hours ? hours + " " + t("ч") + " " : "") + (minutes ? minutes + " " + t("мин") + " " : "") + (total % 60) + " " + t("с");
 }
 
 function runDuration(run: Run) {
@@ -39,9 +41,10 @@ function logAttention(message: string): AttentionTone | undefined {
 }
 
 function RunMode({ type }: { type: Run["runType"] }) {
+  const { t } = useI18n();
   if (type !== "manual" && type !== "scheduled") return "—";
   const manual = type === "manual";
-  const title = manual ? "Ручной запуск" : "Запуск по расписанию";
+  const title = manual ? t("Ручной запуск") : t("Запуск по расписанию");
   return <span className="run-mode" title={title}>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
       strokeLinecap="round" strokeLinejoin="round">
@@ -56,6 +59,7 @@ function RunMode({ type }: { type: Run["runType"] }) {
 export function AirflowPanel({ active, read, trigger }: {
   active: boolean; read: boolean; trigger: boolean;
 }) {
+  const { locale, t } = useI18n();
   const { selection, setSelection, headingRef, close } = useDetailSelection();
   const [created, setCreated] = useState<Run>();
   const [offset, setOffset] = useState(0);
@@ -105,42 +109,42 @@ export function AirflowPanel({ active, read, trigger }: {
   return <div className="workspace-grid" hidden={!active}>
     <section className="surface" aria-labelledby="airflow-runs-heading">
       <div className="surface-head">
-        <div><h2 id="airflow-runs-heading">Запуски Airflow</h2><code className="context-code">partner_charges</code></div>
+        <div><h2 id="airflow-runs-heading">{t("Запуски Airflow")}</h2><code className="context-code">partner_charges</code></div>
         {read && <button className="button secondary small" type="button" onClick={refreshHistory}>
-          <Icon name="refresh" />Обновить список
+          <Icon name="refresh" />{t("Обновить список")}
         </button>}
       </div>
       {trigger && <ProcessingActions onStart={() => setConfirm(true)} />}
-      {created && <Notice tone="success"><strong>Запуск создан</strong> <code>{created.id}</code>
+      {created && <Notice tone="success"><strong>{t("Запуск создан")}</strong> <code>{created.id}</code>
         <button className="button secondary small" type="button"
-          onClick={(event) => setSelection(created.id, event.currentTarget)}>Открыть статус</button>
+          onClick={(event) => setSelection(created.id, event.currentTarget)}>{t("Открыть статус")}</button>
       </Notice>}
       {read && <div>
         <DateFilter key={range ? "period" : "all"} value={range ?? { from: "", to: "" }}
           scope={{ report: "airflow", revision }} onChange={changePeriod}
-          hint="По времени начала запуска. Обе даты входят в период.">
+          hint={t("По времени начала запуска. Обе даты входят в период.")}>
           {range && <button className="button secondary" type="button" onClick={() => changePeriod()}>
-            За всё время
+            {t("За всё время")}
           </button>}
         </DateFilter>
-        {history.loading && <Notice>Загружаем историю запусков…</Notice>}
+        {history.loading && <Notice>{t("Загружаем историю запусков…")}</Notice>}
         <ErrorNotice error={history.error} onRetry={refreshHistory} />
         {history.value && <>
-          <Table label="История запусков Airflow" rows={history.value.runs} rowKey={(row) => row.id}
+          <Table label={t("История запусков Airflow")} rows={history.value.runs} rowKey={(row) => row.id}
             rowClassName={(row) => row.runType === "manual" ? "airflow-run-manual" : undefined}
-            selectedKey={selected ?? undefined} empty={range ? "За выбранный период запусков нет." : "Запусков пока нет."}
+            selectedKey={selected ?? undefined} empty={range ? t("За выбранный период запусков нет.") : t("Запусков пока нет.")}
             columns={[
-              { label: "ID запуска", cell: (row) => (
+              { label: t("ID запуска"), cell: (row) => (
                 <button type="button" className="text-button id" aria-pressed={selected === row.id}
                   onClick={(event) => setSelection(row.id, event.currentTarget)}>
                   <code>{row.id}</code><Icon name="chevron" />
                 </button>
               ) },
-              { label: "Статус", cell: (row) => <Status value={row.state} /> },
-              { label: "Начало", cell: (row) => formatTime(row.startDate) },
-              { label: "Длительность", cell: (row) => durationLabel(runDuration(row)) },
-              { label: "Режим", cell: (row) => <RunMode type={row.runType} /> },
-              { label: "Тип", cell: (row) => row.runType === "manual" ? "Ручной" : row.runType === "scheduled" ? "По расписанию" : row.runType },
+              { label: t("Статус"), cell: (row) => <Status value={row.state} /> },
+              { label: t("Начало"), cell: (row) => formatTime(row.startDate, locale) },
+              { label: t("Длительность"), cell: (row) => durationLabel(runDuration(row), t) },
+              { label: t("Режим"), cell: (row) => <RunMode type={row.runType} /> },
+              { label: t("Тип"), cell: (row) => row.runType === "manual" ? t("Ручной") : row.runType === "scheduled" ? t("По расписанию") : row.runType },
             ]} />
           <Pager size={PAGE_SIZE} offset={offset} count={history.value.runs.length} onChange={(next) => {
             setOffset(next); setSelection(undefined);
@@ -150,13 +154,13 @@ export function AirflowPanel({ active, read, trigger }: {
     </section>
     {active && selected && <RunDetail key={selected} id={selected} read={read}
       created={selected === created?.id ? created : undefined} headingRef={headingRef} onClose={close} />}
-    <Modal open={confirm} title="Запустить обработку очереди?" onClose={() => setConfirm(false)}>
-      <p>Airflow создаст запуск <code>partner_charges</code> в режиме <code>resume</code>.</p>
+    <Modal open={confirm} title={t("Запустить обработку очереди?")} onClose={() => setConfirm(false)}>
+      <p>{t("Airflow создаст запуск partner_charges в режиме resume.")}</p>
       <ErrorNotice error={error} />
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => setConfirm(false)}>Отмена</button>
+        <button type="button" className="button secondary" onClick={() => setConfirm(false)}>{t("Отмена")}</button>
         <button type="button" className="button primary" disabled={running} onClick={() => void start()}>
-          <Icon name="run" />{running ? "Запускаем…" : "Подтвердить запуск"}
+          <Icon name="run" />{running ? t("Запускаем…") : t("Подтвердить запуск")}
         </button>
       </div>
     </Modal>
@@ -164,8 +168,9 @@ export function AirflowPanel({ active, read, trigger }: {
 }
 
 function ProcessingActions({ onStart }: { onStart: () => void }) {
+  const { t } = useI18n();
   const path = "airflow/schedule";
-  const title = "Назначить время автоматической обработки";
+  const title = t("Назначить время автоматической обработки");
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [draft, setDraft] = useState<string>();
@@ -200,25 +205,25 @@ function ProcessingActions({ onStart }: { onStart: () => void }) {
   return <div className="processing-actions">
     <div className="actions">
       <button type="button" className="button primary" onClick={onStart}>
-        <Icon name="run" />Запустить обработку файлов сейчас
+        <Icon name="run" />{t("Запустить обработку файлов сейчас")}
       </button>
       <button type="button" className="button secondary" onClick={edit}>
         <Icon name="clock" />{title}
       </button>
     </div>
-    {saved && <Notice tone="success">Сохранено {saved} ({TIME_ZONE}). Airflow применит время при обновлении DAG.</Notice>}
+    {saved && <Notice tone="success">{t("Сохранено {time} ({zone}). Airflow применит время при обновлении DAG.", { time: saved, zone: TIME_ZONE })}</Notice>}
     <Modal open={open} title={title} onClose={() => { if (!saving) setOpen(false); }}>
       <form className="dialog-form" onSubmit={(event) => void save(event)}>
-        <p>Обработка запускается ежедневно по времени {TIME_ZONE}.</p>
-        {schedule.loading && <Notice>Загружаем расписание…</Notice>}
+        <p>{t("Обработка запускается ежедневно по времени {zone}.", { zone: TIME_ZONE })}</p>
+        {schedule.loading && <Notice>{t("Загружаем расписание…")}</Notice>}
         <ErrorNotice error={schedule.error} />
-        <label>Время<input type="time" required value={time} disabled={schedule.loading || saving}
+        <label>{t("Время")}<input type="time" required value={time} disabled={schedule.loading || saving}
           onChange={(event) => setDraft(event.target.value)} /></label>
         <ErrorNotice error={error} />
         <div className="dialog-actions">
-          <button type="button" className="button secondary" disabled={saving} onClick={() => setOpen(false)}>Отмена</button>
+          <button type="button" className="button secondary" disabled={saving} onClick={() => setOpen(false)}>{t("Отмена")}</button>
           <button type="submit" className="button primary" disabled={!time || saving || schedule.loading}>
-            {saving ? "Сохраняем…" : "Сохранить"}
+            {saving ? t("Сохраняем…") : t("Сохранить")}
           </button>
         </div>
       </form>
@@ -229,41 +234,42 @@ function ProcessingActions({ onStart }: { onStart: () => void }) {
 function RunDetail({ id, read, created, onClose, headingRef }: {
   id: string; read: boolean; created?: Run; onClose: () => void; headingRef: Ref<HTMLHeadingElement>;
 }) {
+  const { locale, t } = useI18n();
   const [task, setTask] = useState<Task>();
   const run = useEndpoint<Run>(runPath(id), { pollMs: 4000 });
   const tasks = useEndpoint<{ tasks: Task[] }>(runPath(id) + "/tasks", { enabled: read, pollMs: 4000 });
   const current = run.value ?? created;
-  return <section className="surface" aria-label="Сведения о запуске">
+  return <section className="surface" aria-label={t("Сведения о запуске")}>
     <div className="surface-head detail-head">
-      <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">Сведения о запуске</h2>
+      <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">{t("Сведения о запуске")}</h2>
         <code className="file-id">{id}</code></div>
-      <button type="button" className="button small secondary" onClick={onClose}>Закрыть</button>
+      <button type="button" className="button small secondary" onClick={onClose}>{t("Закрыть")}</button>
     </div>
-    {run.loading && !current && <Notice>Получаем статус запуска…</Notice>}
+    {run.loading && !current && <Notice>{t("Получаем статус запуска…")}</Notice>}
     <ErrorNotice error={run.error} />
     {current && <div className="detail-meta">
       <Status value={current.state} />
       {read && <>
-        <span>Начало {formatTime(current.startDate)}</span>
-        <span>Окончание {formatTime(current.endDate)}</span>
-        <span>Длительность {durationLabel(runDuration(current))}</span>
+        <span>{t("Начало") + " "}{formatTime(current.startDate, locale)}</span>
+        <span>{t("Окончание") + " "}{formatTime(current.endDate, locale)}</span>
+        <span>{t("Длительность") + " "}{durationLabel(runDuration(current), t)}</span>
       </>}
     </div>}
     {read && <>
-      <h3>Шаги DAG</h3>
-      {tasks.loading && <Notice>Загружаем шаги…</Notice>}
+      <h3>{t("Шаги DAG")}</h3>
+      {tasks.loading && <Notice>{t("Загружаем шаги…")}</Notice>}
       <ErrorNotice error={tasks.error} />
-      {tasks.value && <Table label="Шаги DAG" rows={tasks.value.tasks} rowKey={(row) => row.id}
-        empty="Airflow ещё не создал шаги для запуска."
+      {tasks.value && <Table label={t("Шаги DAG")} rows={tasks.value.tasks} rowKey={(row) => row.id}
+        empty={t("Airflow ещё не создал шаги для запуска.")}
         columns={[
-          { label: "Шаг", cell: (row) => <button type="button" className="text-button"
+          { label: t("Шаг"), cell: (row) => <button type="button" className="text-button"
             aria-pressed={task?.id === row.id} onClick={() => setTask(row)}>{row.id}<Icon name="chevron" /></button> },
-          { label: "Статус", cell: (row) => <Status value={row.state} /> },
-          { label: "Попытка", numeric: true, cell: (row) => (
+          { label: t("Статус"), cell: (row) => <Status value={row.state} /> },
+          { label: t("Попытка"), numeric: true, cell: (row) => (
             <AttentionValue tone={row.tryNumber ? statusAttention(row.state) : undefined}>{row.tryNumber || "—"}</AttentionValue>
           ) },
-          { label: "Начало", cell: (row) => formatTime(row.startDate) },
-          { label: "Длительность", cell: (row) => durationLabel(row.duration) },
+          { label: t("Начало"), cell: (row) => formatTime(row.startDate, locale) },
+          { label: t("Длительность"), cell: (row) => durationLabel(row.duration, t) },
         ]} />}
       {task && <TaskDetail key={task.id} runId={id} task={task} />}
     </>}
@@ -271,6 +277,7 @@ function RunDetail({ id, read, created, onClose, headingRef }: {
 }
 
 function TaskDetail({ runId, task }: { runId: string; task: Task }) {
+  const { locale, t } = useI18n();
   const base = runPath(runId) + "/tasks/" + encodeURIComponent(task.id);
   const [revision, setRevision] = useState(0);
   const tries = useEndpoint<{ tries: Task[] }>(base + "/tries", { revision });
@@ -280,36 +287,36 @@ function TaskDetail({ runId, task }: { runId: string; task: Task }) {
   });
   return <div className="file-report">
     <div className="surface-head subsection-head">
-      <h3>Попытки шага <code>{task.id}</code></h3>
+      <h3>{t("Попытки шага {task}", { task: task.id })}</h3>
       <button type="button" className="button small secondary" onClick={() => setRevision((value) => value + 1)}>
-        Обновить попытки и журнал
+        {t("Обновить попытки и журнал")}
       </button>
     </div>
-    {tries.loading && <Notice>Загружаем попытки…</Notice>}
+    {tries.loading && <Notice>{t("Загружаем попытки…")}</Notice>}
     <ErrorNotice error={tries.error} />
-    {tries.value && <Table label={"Попытки шага " + task.id} rows={tries.value.tries} rowKey={(row) => row.tryNumber}
-      empty="Airflow ещё не записал попытки."
+    {tries.value && <Table label={t("Попытки шага {task}", { task: task.id })} rows={tries.value.tries} rowKey={(row) => row.tryNumber}
+      empty={t("Airflow ещё не записал попытки.")}
       columns={[
-        { label: "Попытка", cell: (row) => <AttentionValue tone={statusAttention(row.state)}>{row.tryNumber}</AttentionValue> },
-        { label: "Статус", cell: (row) => <Status value={row.state} /> },
-        { label: "Начало", cell: (row) => formatTime(row.startDate) },
-        { label: "Длительность", cell: (row) => durationLabel(row.duration) },
-        { label: "Журнал", cell: (row) => (
+        { label: t("Попытка"), cell: (row) => <AttentionValue tone={statusAttention(row.state)}>{row.tryNumber}</AttentionValue> },
+        { label: t("Статус"), cell: (row) => <Status value={row.state} /> },
+        { label: t("Начало"), cell: (row) => formatTime(row.startDate, locale) },
+        { label: t("Длительность"), cell: (row) => durationLabel(row.duration, t) },
+        { label: t("Журнал"), cell: (row) => (
           <button type="button" className="text-button" disabled={!row.tryNumber}
-            aria-pressed={number === row.tryNumber} onClick={() => setNumber(row.tryNumber)}>Открыть журнал</button>
+            aria-pressed={number === row.tryNumber} onClick={() => setNumber(row.tryNumber)}>{t("Открыть журнал")}</button>
         ) },
       ]} />}
     {number !== undefined && <div className="task-log">
-      <h3>Журнал попытки {number}</h3>
-      {logs.loading && <Notice>Загружаем журнал…</Notice>}
+      <h3>{t("Журнал попытки") + " "}{number}</h3>
+      {logs.loading && <Notice>{t("Загружаем журнал…")}</Notice>}
       <ErrorNotice error={logs.error} />
       {logs.value && (logs.value.messages.length
-        ? <pre tabIndex={0} className="payload" aria-label="Журнал Airflow">
+        ? <pre tabIndex={0} className="payload" aria-label={t("Журнал Airflow")}>
           {logs.value.messages.map((message, index) => <Fragment key={message}>
-            {index > 0 && "\n"}<AttentionValue tone={logAttention(message)}>{message}</AttentionValue>
+            {index > 0 && "\n"}<AttentionValue tone={logAttention(message)}>{translateDiagnostic(t, message)}</AttentionValue>
           </Fragment>)}
         </pre>
-        : <Notice>Технических сообщений пока нет.</Notice>)}
+        : <Notice>{t("Технических сообщений пока нет.")}</Notice>)}
     </div>}
   </div>;
 }
