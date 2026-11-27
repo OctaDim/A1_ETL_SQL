@@ -15,6 +15,12 @@ let stage = "запуск браузера";
 const privateValues = [];
 const bff = "/api/bff/";
 const demoTab = "Демонстрационный вход в ETL-API";
+const identities = {
+  "administrator-a1": ["Администратор А1 (Тестовый)", "administrator-a1"],
+  "specialist-a1": ["Специалист А1 (Тестовый)", "specialist-a1"],
+  "partner-111": ["Партнер (Тестовый)", "local-demo-a"],
+  "partner-333": ["Партнер (Тестовый)", "local-demo-b"],
+};
 let browser;
 try {
   browser = await chromium.launch();
@@ -33,6 +39,15 @@ try {
   const emphasized = demoWarning.locator("strong");
   assert.equal((await emphasized.innerText()).replace(/\s+/g, " ").trim(), warningEmphasis);
   assert.ok(await emphasized.evaluate((element) => Number(getComputedStyle(element).fontWeight) >= 600));
+  assert.ok(await demoWarning.evaluate((notice) => {
+    const hint = notice.previousElementSibling;
+    const heading = hint.previousElementSibling;
+    const gaps = [
+      notice.getBoundingClientRect().top - hint.getBoundingClientRect().bottom,
+      hint.getBoundingClientRect().top - heading.getBoundingClientRect().bottom,
+    ];
+    return gaps.every((gap) => gap >= 0 && gap <= 8);
+  }));
 
   const demo = await page.request.get(bff + "demo");
   assert.equal(demo.status(), 200);
@@ -77,8 +92,11 @@ try {
       await form.getByLabel("Пароль").fill(credentials[name]);
     }
     await form.getByRole("button", { name: "Войти", exact: true }).click();
-    await top.getByText(name, { exact: true }).waitFor();
-    assert.equal(await top.locator(".identity-name > span").innerText(), `Ваша роль: ${name}`);
+    const [role, displayedLogin] = identities[name];
+    await top.getByText(role, { exact: true }).waitFor();
+    assert.equal(await top.locator(".identity-role").innerText(), `Ваша роль: ${role}`);
+    assert.equal(await top.locator(".identity-login").innerText(), `login: ${displayedLogin}`);
+    assert.equal(await top.locator(".identity-login strong").innerText(), "login:");
     assert.ok(await top.getByRole("button", { name: "Выйти", exact: true }).isVisible());
     assert.equal(await page.locator("#tab-demo, #panel-demo").count(), 0);
   }
@@ -140,10 +158,9 @@ try {
   stage = "вход с демовкладки и загрузка через браузер";
   await login("partner-111", true);
   assert.equal((await (await page.request.get(bff + "session")).json()).links, null);
-  assert.equal(await page.locator("header .identity-name small").innerText(), "local-demo-a");
   assert.equal(await page.locator("#panel-partners .context-code").innerText(), "local-demo-a");
   await page.reload();
-  await page.locator("header").getByText("partner-111", { exact: true }).waitFor();
+  await page.locator("header").getByText("local-demo-a", { exact: true }).waitFor();
   assert.equal(await page.locator("#tab-demo, #panel-demo").count(), 0);
   await catalogue({ healthChecks: [["Готовность приёма файлов", "partner-upload-health"]], upload: true,
     forbidden: [...staffChecks.map(([title]) => title), "Телефон с лучшей рассрочкой", "Суточный отчёт по использованию",
@@ -221,7 +238,6 @@ try {
 
   stage = "проверка чужого файла и операторских прав";
   await login("partner-333");
-  assert.equal(await page.locator("header .identity-name small").innerText(), "local-demo-b");
   assert.equal((await detail()).status(), 404);
   assert.equal((await detail("local-demo")).status(), 403);
   assert.equal((await files()).filter(({ filename }) => /^demo-partner-333-\d{2}\.csv$/.test(filename)).length, 10);
@@ -318,7 +334,7 @@ try {
   const sections = page.getByRole("group", { name: "Разделы ETL" });
   const reportsButton = sections.getByRole("button", { name: "Отчёты по файлам партнёров", pressed: true });
   await reportsButton.waitFor();
-  assert.equal(await reportsButton.locator(".icon").count(), 1);
+  assert.equal(await reportsButton.locator('.icon[aria-hidden="true"]').innerText(), "▥");
   for (const field of ["from", "to"]) {
     const date = page.locator(`#panel-etl input[type="date"][name="${field}"]`);
     assert.ok(await date.evaluate((input) =>

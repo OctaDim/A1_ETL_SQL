@@ -7,6 +7,7 @@ export type User = {
 export type Session = {
   user: User | null;
   demo: boolean;
+  demoRole?: string;
   links: { airflow: string; dag: string; apiDocs?: { swagger: string; redoc: string } } | null;
 };
 

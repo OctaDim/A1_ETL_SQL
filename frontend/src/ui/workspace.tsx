@@ -32,6 +32,8 @@ export function Workspace() {
   const session = useEndpoint<Session>("session", { revision });
   const user = session.value?.user ?? null;
   const isDemo = session.value?.demo ?? false;
+  const role = isDemo && user?.partnerId ? "Партнер (Тестовый)" : session.value?.demoRole ?? user?.login;
+  const displayedLogin = user?.partnerId ? partnerLabel(user.partnerId, isDemo) : user?.login;
   const showDemoLogin = isDemo && user === null;
   const reportPermission = can(user, "reports.read_all");
   const readAirflow = can(user, "airflow.read");
@@ -72,8 +74,9 @@ export function Workspace() {
         <div className="identity">
           {user ? <>
             <span className="identity-name">
-              <span>Ваша роль: <strong>{user.login}</strong></span>
-              {user.partnerId && <small>{partnerLabel(user.partnerId, isDemo)}</small>}
+              <span className="identity-role">Ваша роль: <strong>{role}</strong></span>
+              {isDemo ? <span className="identity-login"><strong>login:</strong>{" "}<span>{displayedLogin}</span></span>
+                : user.partnerId && <small>{displayedLogin}</small>}
             </span>
             <button type="button" className="button top-button" onClick={() => void logout()}>Выйти</button>
           </> : <button type="button" className="button top-button" onClick={() => openLogin()}>Войти</button>}
@@ -142,7 +145,7 @@ function EtlWorkspace({ reports, readAirflow, triggerAirflow, demo }: {
       <div><h1>{sections.etl.title}</h1><p>{sections.etl.description}</p></div>
       <div className="actions etl-actions" role="group" aria-label="Разделы ETL">
         {reports && <button type="button" className="button secondary" aria-pressed={section === "reports"}
-          onClick={() => setSection("reports")}>Отчёты по файлам партнёров<Icon name="files" /></button>}
+          onClick={() => setSection("reports")}>Отчёты по файлам партнёров<Icon name="report" /></button>}
         {airflow && <button type="button" className="button secondary" aria-pressed={section === "airflow"}
           onClick={() => setSection("airflow")}>Отчеты по запускам AIRFLOW
           <Image className="airflow-mark" src="/airflow-icon.svg" alt="" width={18} height={18} unoptimized />
@@ -197,7 +200,7 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
   if (credentials.loading) return <Notice>Загружаем данные для входа…</Notice>;
   if (credentials.error) return <ErrorNotice error={credentials.error} />;
   const { frontend, airflow } = credentials.value;
-  return <section className="surface">
+  return <section className="surface demo-credentials">
     <div className="surface-head"><h2>Вход в админ-панель</h2></div>
     {airflow.length > 0 && <p className="hint">Администратор и специалист используют свои учётные записи
       для входа в Airflow и чтения данных Oracle.</p>}

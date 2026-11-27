@@ -2,10 +2,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { type DateRange, TIME_ZONE } from "./calendar";
 import { BrowserError } from "./client";
 
-type IconName = "files" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "out" | "chevron" | "refresh" | "arrow";
+type IconName = "files" | "report" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "out" | "chevron" | "refresh" | "arrow";
 
 const iconSymbols: Record<IconName, string> = {
-  files: "▤", pipeline: "⇄", api: "‹›", key: "⌑", upload: "↑", run: "▷", clock: "◷",
+  files: "▤", report: "▥", pipeline: "⇄", api: "‹›", key: "⌑", upload: "↑", run: "▷", clock: "◷",
   out: "↗", chevron: "›", refresh: "↻", arrow: "→",
 };
 
