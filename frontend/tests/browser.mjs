@@ -735,8 +735,10 @@ try {
   const correctedMetric = report.locator(".metrics > div").filter({ hasText: "Скорректировано начислений" });
   assert.equal(await addedMetric.locator("dd").innerText(), "1");
   assert.equal(await correctedMetric.locator("dd").innerText(), "0");
-  assert.equal(await addedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor), "rgb(234, 242, 251)");
-  assert.equal(await addedMetric.locator("dt").evaluate((label) => getComputedStyle(label).color), "rgb(35, 78, 121)");
+  const acceptedMetric = report.locator(".metrics > div").filter({ hasText: /^Принято/ });
+  assert.equal(await addedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor),
+    await acceptedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor));
+  assert.equal(await correctedMetric.evaluate((metric) => metric.classList.contains("metric-info")), false);
   const addedCount = addedMetric.locator("dd");
   await addedCount.scrollIntoViewIfNeeded();
   const { x: countX, y: countY, height: countHeight } = await addedCount.boundingBox();
@@ -781,7 +783,7 @@ try {
   await page.route(matchReport, async (route, request) => {
     await refreshGate;
     if (new URL(request.url()).pathname === bff + "app/partner-file-report") {
-      await route.fulfill({ json: { ...qualityResponse, data: { ...payload, changed: 0, added: 0, corrected: 0 } } });
+      await route.fulfill({ json: { ...qualityResponse, data: { ...payload, changed: 1, added: 0, corrected: 1 } } });
     } else {
       await route.continue();
     }
@@ -804,6 +806,9 @@ try {
   const unchangedMetric = addedMetric.filter({ has: page.getByText("0", { exact: true }) });
   await unchangedMetric.waitFor();
   assert.equal(await unchangedMetric.evaluate((metric) => metric.classList.contains("metric-info")), false);
+  assert.equal(await correctedMetric.locator("dd").innerText(), "1");
+  assert.equal(await correctedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor), "rgb(234, 242, 251)");
+  assert.equal(await correctedMetric.locator("dt").evaluate((label) => getComputedStyle(label).color), "rgb(35, 78, 121)");
   assert.equal(await page.evaluate(() => window.scrollY), beforeRefresh);
   await page.unroute(matchReport);
   stage = "предупреждение после завершения проверки прерванной загрузки";

@@ -81,8 +81,10 @@ type ChargeChange = {
   previous_values: ChargeValues | null; new_values: ChargeValues;
 };
 
-function ChangeMetric({ label, count, show }: { label: string; count: number; show: () => void }) {
-  return <div className={count > 0 ? "metric-action metric-info" : "metric-action"}>
+function ChangeMetric({ label, count, highlight = false, show }: {
+  label: string; count: number; highlight?: boolean; show: () => void;
+}) {
+  return <div className={highlight && count > 0 ? "metric-action metric-info" : "metric-action"}>
     <dt><button type="button" className="metric-open" aria-haspopup="dialog" onClick={show}>{label}</button></dt>
     <dd>{count}</dd>
   </div>;
@@ -151,7 +153,7 @@ function FileReport({ id, attemptId, partnerId, revision }: {
         <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>Отклонено</dt><dd>{result.rejected}</dd></div>
         <ChangeMetric label="Добавлено начислений" count={result.added}
           show={() => setChangeSelection({ attemptId: result.attempt_id, kind: "created" })} />
-        <ChangeMetric label="Скорректировано начислений" count={result.corrected}
+        <ChangeMetric label="Скорректировано начислений" count={result.corrected} highlight
           show={() => setChangeSelection({ attemptId: result.attempt_id, kind: "corrected" })} />
       </dl>
       {result.file_error && <Notice tone="error"><strong>Ошибка файла</strong> {describeReason(result.file_error)}</Notice>}
