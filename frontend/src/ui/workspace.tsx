@@ -181,10 +181,10 @@ function ServiceLinks({ services, login, demo }: { services: Session["services"]
           <label>{t("Логин")}<input name="login" defaultValue={login} autoComplete="username" required /></label>
           <label>{t("Пароль")}<input name="password" type="password" autoComplete="current-password" required /></label>
         </> : <Notice tone="warning">
-          <p>{t(defaultDemo ? "В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены."
+          <p>{t(defaultDemo ? "В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены в конфигурации."
             : "Для этого перехода в деморежиме повторный вход отключён.")}{" "}
-            <strong>{t("Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.")}</strong>{" "}
-            {t("Для ещё большей безопасности, отключить режим просмотра Swagger и Redoc.")}</p>
+            <strong>{t("Для рабочей версии - обязательно включить вход по логину и паролю учетной записи")}</strong>{". "}
+            {t("Для ещё большей безопасности, отключить переходы и режим просмотра Swagger и Redoc в конфигурации.")}</p>
         </Notice>}
         <ErrorNotice error={error} />
         <div className="dialog-actions">

@@ -544,9 +544,9 @@ try {
   const adminSession = await (await page.request.get(bff + "session")).json();
   const adminLinks = page.getByRole("group", { name: "Ссылки на сервисы" });
   const airflowDagApi = new URL("/api/v2/dags/partner_charges", adminSession.links.airflow).href;
-  const outboundWarning = "В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены.";
-  const outboundEmphasis = "Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.";
-  const outboundAdvice = "Для ещё большей безопасности, отключить режим просмотра Swagger и Redoc.";
+  const outboundWarning = "В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены в конфигурации.";
+  const outboundEmphasis = "Для рабочей версии - обязательно включить вход по логину и паролю учетной записи";
+  const outboundAdvice = "Для ещё большей безопасности, отключить переходы и режим просмотра Swagger и Redoc в конфигурации.";
   assert.equal((await page.request.get(airflowDagApi)).status(), 401);
   assert.equal((await openService("airflow", "https://other.invalid")).status(), 403);
   assert.equal((await openService("https://other.invalid")).status(), 400);
@@ -564,7 +564,7 @@ try {
     await adminLinks.getByRole("button", { name, exact: true }).click();
     const warning = confirmation.locator(".notice-warning");
     assert.equal((await warning.innerText()).replace(/\s+/g, " ").trim(),
-      [outboundWarning, outboundEmphasis, outboundAdvice].join(" "));
+      [outboundWarning, outboundEmphasis + ".", outboundAdvice].join(" "));
     assert.equal((await warning.locator("strong").innerText()).replace(/\s+/g, " ").trim(), outboundEmphasis);
     assert.equal(new URL(address).pathname, path);
     assert.equal(page.context().pages().length, 1);
