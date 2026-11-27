@@ -70,7 +70,12 @@ export function Workspace() {
     <a href="#workspace" className="skip-link">Перейти к содержимому</a>
     <header className="masthead">
       <div className="masthead-content">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">A1</span><span>A1 ETL SQL</span></div>
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <Image src="/a1logo.svg" alt="" width={28} height={29} unoptimized />
+          </span>
+          <span>A1 ETL SQL</span>
+        </div>
         <div className="identity">
           {user ? <>
             <span className="identity-name">

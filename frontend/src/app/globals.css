@@ -93,16 +93,14 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .brand { display: inline-flex; gap: .75rem; align-items: center; font-weight: 680; white-space: nowrap; }
 .brand-mark {
   display: grid;
-  place-content: center;
+  place-items: center;
+  flex: none;
   width: 2.25rem;
   height: 2.25rem;
   border-radius: .45rem;
   background: #c9efdf;
-  color: var(--nav);
-  font-size: 1rem;
-  font-weight: 850;
-  letter-spacing: -.065em;
 }
+.brand-mark img { width: 80%; height: 80%; object-fit: contain; }
 .identity {
   display: flex;
   align-items: center;
