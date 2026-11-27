@@ -57,7 +57,7 @@ const statuses: Record<string, [label: string, tone: string]> = {
   duplicate: ["Дубликат", "slate"],
   skipped: ["Пропущено", "slate"],
   removed: ["Удалено", "slate"],
-  invalid: ["Ошибка в файле", "red"],
+  invalid: ["Ошибка файла", "red"],
   record_errors: ["Ошибки записей", "red"],
   record_corrections: ["Корректировки", "blue"],
   failed: ["Ошибка", "red"],

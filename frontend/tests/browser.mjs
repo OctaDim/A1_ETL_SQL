@@ -727,9 +727,9 @@ try {
   stage = "ETL обновляет обе строки в форме и списке без перезагрузки партнёрской страницы";
   await uploadRow(filename).getByText("Обработан", { exact: true }).waitFor();
   await uploadRow(filename).getByText("Ошибки записей", { exact: true }).waitFor();
-  await uploadRow(invalidName).getByText("Ошибка в файле", { exact: true }).waitFor();
+  await uploadRow(invalidName).getByText("Ошибка файла", { exact: true }).waitFor();
   await partnerList.getByRole("row").filter({ hasText: filename }).getByText("Обработан", { exact: true }).waitFor();
-  await partnerList.getByRole("row").filter({ hasText: invalidName }).getByText("Ошибка в файле", { exact: true }).waitFor();
+  await partnerList.getByRole("row").filter({ hasText: invalidName }).getByText("Ошибка файла", { exact: true }).waitFor();
   assert.equal(await partnerFrom.inputValue(), startDay);
   assert.equal(await partnerTo.inputValue(), endDay);
   await partnerObserver.close();
