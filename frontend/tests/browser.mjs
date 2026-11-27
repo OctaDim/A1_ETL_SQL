@@ -149,6 +149,22 @@ try {
     return (await result.json()).data;
   }
 
+  async function registeredDemoFiles(login, count) {
+    const remaining = new Set(Array.from({ length: count }, (_, i) =>
+      `demo-${login}${i % 8 === 0 ? "-multi" : ""}-${String(i + 1).padStart(2, "0")}.csv`));
+    const matching = new Map();
+    for (let offset = 0; remaining.size > 0;) {
+      const batch = await files({ offset: String(offset) });
+      for (const row of batch) {
+        if (remaining.delete(row.filename)) matching.set(row.filename, row.file_id);
+      }
+      if (batch.length < 100) break;
+      offset += batch.length;
+    }
+    assert.deepEqual([...remaining], []);
+    return matching;
+  }
+
   const tag = randomUUID().replaceAll("-", "").slice(0, 12);
   const filename = `начисления-${tag}.csv`;
   const subscriber = `demo-subscriber-${tag}`;
@@ -247,7 +263,7 @@ try {
   await page.getByRole("button", { name: "Выполнить запрос" }).click();
   const rejectedRequest = page.getByRole("alert").filter({ hasText: "HTTP 422" });
   assert.equal(await rejectedRequest.locator(".attention-error").innerText(), "HTTP 422");
-  assert.equal((await files()).filter(({ filename }) => /^demo-partner-111-\d{2}\.csv$/.test(filename)).length, 15);
+  const demoFilesA = await registeredDemoFiles("partner-111", 15);
   assert.equal((await csvCheck()).status(), 200);
   await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
   await page.getByRole("heading", { name: "Партнёры", level: 1, exact: true }).waitFor();
@@ -303,7 +319,7 @@ try {
   await login("partner-333");
   assert.equal((await detail()).status(), 404);
   assert.equal((await detail("local-demo")).status(), 403);
-  assert.equal((await files()).filter(({ filename }) => /^demo-partner-333-\d{2}\.csv$/.test(filename)).length, 10);
+  const demoFilesB = await registeredDemoFiles("partner-333", 10);
   const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
   assert.equal(forbidden.status(), 403);
   assert.equal((await page.request.get(bff + "airflow/run-days?from=2026-11-01&to=2026-12-01")).status(), 403);
@@ -573,8 +589,25 @@ try {
   assert.equal(state, "success");
   assert.equal((await page.request.get(runPath + "/tasks")).status(), 200);
 
-  stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";
+  stage = "сводки по 50 и 150 абонентам в автоматически созданных CSV";
   await login("specialist-a1");
+  for (const [partnerId, login, demoFiles] of [
+    ["local-demo", "partner-111", demoFilesA], ["local-demo-b", "partner-333", demoFilesB],
+  ]) {
+    for (const [index, count] of [["01", 50], ["09", 150]]) {
+      const fileId = demoFiles.get(`demo-${login}-multi-${index}.csv`);
+      const response = await page.request.post(bff + "app/partner-file-report", {
+        headers, data: { params: { file_id: fileId, limit: "200" }, partnerId },
+      });
+      assert.equal(response.status(), 200);
+      const { data: summary } = await response.json();
+      assert.equal(summary.rejected, 0);
+      assert.equal(summary.accepted, count + count / 10);
+      assert.equal(summary.subscriber_summary.length, count);
+      assert.ok(summary.subscriber_summary.some((row) => row.successful_calls === 2 && Number(row.cost) === 3.75));
+    }
+  }
+  stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";
   const historyPath = (url) => url.pathname === bff + "airflow/runs";
   let scheduledId = "scheduled__test-" + tag;
   await page.route(historyPath, async (route) => {

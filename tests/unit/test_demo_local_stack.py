@@ -184,6 +184,7 @@ def test_demo_oracle_quotes_the_name_and_checks_the_ddl_password():
 
 def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypatch):
     from collections import Counter, defaultdict
+    from decimal import Decimal
 
     from a1_service.calls import validate_calls
     from scripts.local_stack import demo_fixtures
@@ -213,12 +214,20 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
     for file_id, row in receipts.items():
         with (tmp_path / file_id / "payload").open("rb") as stream:
             index = int(row["filename"].rsplit("-", 1)[1].split(".")[0])
-            reports[row["partner_id"]][index] = validate_calls(stream, partner=True).quality()
+            validation = validate_calls(stream, partner=True)
+            reports[row["partner_id"]][index] = validation.quality()
+        if index in (1, 9):
+            summary = validation.summary()
+            assert len(summary) == (50 if index == 1 else 150)
+            assert len({call.call_id for call in validation.accepted}) == len(validation.accepted)
+            assert all(call.status == "completed" for call in validation.accepted)
+            assert any(item["successful_calls"] == 2 and item["cost"] == Decimal("3.75") for item in summary)
         assert row["upload_complete"] == 1
     quality = [report for files in reports.values() for report in files.values()]
     assert sum(report["rejected"] == 0 and report["file_error"] is None for report in quality) == 4
     for files in reports.values():
-        assert files[1] == {"rows": 2, "accepted": 2, "rejected": 0, "reasons": {}, "file_error": None}
+        assert files[1] == {"rows": 55, "accepted": 55, "rejected": 0, "reasons": {}, "file_error": None}
+        assert files[9] == {"rows": 165, "accepted": 165, "rejected": 0, "reasons": {}, "file_error": None}
         assert files[2]["accepted"] == 1
         assert files[2]["reasons"] == {"missing_duration_sec": 1, "missing_cost": 1}
         assert files[3]["reasons"] == {"negative_duration_sec": 1, "negative_cost": 1}

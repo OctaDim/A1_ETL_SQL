@@ -16,22 +16,41 @@ from .demo import PARTNER_USERS
 FILE_COUNTS = {"partner-111": 15, "partner-333": 10}
 
 
+def fixture_scenario(index):
+    return (index - 1) % 8
+
+
+def fixture_stem(login, index):
+    kind = "-multi" if fixture_scenario(index) == 0 else ""
+    return f"demo-{login}{kind}-{index:02}"
+
+
 def csv_fixture(login, index, received):
     date = received.replace(tzinfo=UTC).astimezone(MINSK).date()
-    call = f"demo-{login}-{index:02}"
+    call = fixture_stem(login, index)
     subscriber = f"demo-{login}-subscriber-{(index - 1) % 3 + 1}"
     start = f"{date}T09:00:00"
 
-    def row(suffix, duration, cost, *, start_time=start, status="completed"):
-        return f"{call}-{suffix},{subscriber},{start_time},{duration},{cost},{status}\n"
+    def row(suffix, duration, cost, *, subscriber_id=subscriber, start_time=start, status="completed"):
+        return f"{call}-{suffix},{subscriber_id},{start_time},{duration},{cost},{status}\n"
 
     header = ",".join(COLUMNS) + "\n"
+    scenario = fixture_scenario(index)
+    if scenario == 0:
+        subscriber_count = 50 if (index - 1) % 16 == 0 else 150
+        rows = [header]
+        for number in range(1, subscriber_count + 1):
+            subscriber_id = f"demo-{login}-subscriber-{number:03}"
+            rows.append(row(f"{number}-1", 30 + number % 60, "1.25", subscriber_id=subscriber_id))
+            if number % 10 == 0:
+                rows.append(row(f"{number}-2", 60 + index, "2.50",
+                                subscriber_id=subscriber_id, start_time=f"{date}T10:00:00"))
+        return "".join(rows).encode("ascii")
+
     valid = row(1, 30 + index, "1.25")
-    scenario = (index - 1) % 8
     if scenario == 6:
         return (header.replace("duration_sec", "duration_seconds") + valid).encode("ascii")
     examples = {
-        0: row(2, 60 + index, "2.50", start_time=f"{date}T10:00:00"),
         1: row(2, "", ""),
         2: row(2, -20, "-1.00"),
         3: valid,
@@ -48,7 +67,7 @@ def csv_fixture(login, index, received):
 
 
 def demo_receipt(inbox, login, index):
-    filename = f"demo-{login}-{index:02}.csv"
+    filename = fixture_stem(login, index) + ".csv"
     partner_id = PARTNER_USERS[login]
     file_id = uuid5(NAMESPACE_URL, f"a1-etl-sql/demo/{partner_id}/{filename}").hex
     destination = inbox / file_id
