@@ -18,7 +18,7 @@ function fileColumns(onSelect: SelectFile, selected?: string | null): Column<Fil
       onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
       {row.filename}<Icon name="chevron" />
     </button> },
-    { label: "Получен", cell: (row) => formatTime(row.received_at) },
+    { label: "Получен", cell: (row) => <time dateTime={row.received_at}>{formatTime(row.received_at)}</time> },
     { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
     { label: "ID последней обработки", numeric: true, cell: (row) => row.latest_attempt ?? "—" },
     { label: "Размер, Б", numeric: true, cell: (row) => row.byte_count },
@@ -172,7 +172,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
   }
 
   return <div className="workspace-grid" hidden={!active}>
-    <section className="surface">
+    <section className="surface partner-file-reports">
       <div className="surface-head"><h2>Отчёты по файлам партнёров</h2><div className="actions">
         <Timing milliseconds={report.value?.db_elapsed_ms} />
         <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
