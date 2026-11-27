@@ -1,3 +1,5 @@
+import type { ServiceTarget } from "../server/config";
+
 export type User = {
   login: string;
   partnerId?: string;
@@ -7,8 +9,9 @@ export type User = {
 export type Session = {
   user: User | null;
   demo: boolean;
+  demoQuickSignIn: boolean;
   demoRole?: string;
-  links: { airflow: string; dag: string; apiDocs?: { swagger: string; redoc: string } } | null;
+  services: { target: ServiceTarget; requireCredentials: boolean; href?: string }[];
 };
 
 export type DemoAccount = { login: string; password: string; description: string };

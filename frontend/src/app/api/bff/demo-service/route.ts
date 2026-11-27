@@ -1,6 +1,6 @@
-import { enterDemoService } from "@/server/demo-services";
+import { enterService } from "@/server/demo-services";
 import { route } from "@/server/http";
 
 export function POST(request: Request) {
-  return route(() => enterDemoService(request));
+  return route(() => enterService(request, true));
 }

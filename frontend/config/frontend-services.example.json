@@ -23,6 +23,15 @@
       "uploadToken": "<server-only API upload token bound to supplier>"
     }
   },
+  "access": {
+    "demoQuickSignIn": true,
+    "serviceLinks": {
+      "airflow": { "visible": true, "requireCredentials": false },
+      "dag": { "visible": true, "requireCredentials": false },
+      "swagger": { "visible": true, "requireCredentials": false },
+      "redoc": { "visible": true, "requireCredentials": false }
+    }
+  },
   "airflow": {
     "read": { "username": "<Airflow service account for reads>", "password": "<private value>" },
     "trigger": { "username": "<distinct Airflow service account for launches>", "password": "<private value>" }

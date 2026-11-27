@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import accessDefaults from "../../config/frontend-access.json" with { type: "json" };
 import { HttpError, record } from "./http.ts";
 import { validPasswordHash } from "./password.ts";
 
@@ -17,13 +18,21 @@ type Account = User & { passwordHash: string };
 type ServiceAccount = { username: string; password: string };
 type Partner = { readToken: string; uploadToken?: string };
 type DemoAccount = { login: string; password: string; description: string };
+export const serviceTargets = ["airflow", "dag", "swagger", "redoc"] as const;
+export type ServiceTarget = typeof serviceTargets[number];
+type AccessPolicy = {
+  demoQuickSignIn: boolean;
+  serviceLinks: Record<ServiceTarget, { visible: boolean; requireCredentials: boolean }>;
+};
+const sharedAccessPolicy: AccessPolicy = accessDefaults;
 
 export type Config = {
   mode: "remote" | "local" | "demo";
   origin: string;
   apiBase: string;
   airflowApiBase: string;
-  links: { airflow: string; dag: string; apiDocs?: { swagger: string; redoc: string } };
+  links: Partial<Record<ServiceTarget, string>>;
+  access: AccessPolicy;
   state: string;
   demoFile?: string;
   users: Map<string, Account>;
@@ -132,6 +141,30 @@ function serviceAccount(value: unknown): ServiceAccount {
   return { username: value.username, password: value.password };
 }
 
+function accessPolicy(value: unknown): AccessPolicy {
+  if (value === undefined) return sharedAccessPolicy;
+  if (!record(value) || Object.keys(value).some((key) => key !== "demoQuickSignIn" && key !== "serviceLinks") ||
+      (Object.hasOwn(value, "demoQuickSignIn") && typeof value.demoQuickSignIn !== "boolean")) return invalid("access");
+  const options = value.serviceLinks === undefined ? {} : value.serviceLinks;
+  if (!record(options) || Object.keys(options).some((key) => !serviceTargets.some((target) => target === key))) {
+    return invalid("access.serviceLinks");
+  }
+  const serviceLinks = { ...sharedAccessPolicy.serviceLinks };
+  for (const target of serviceTargets) {
+    if (!Object.hasOwn(options, target)) continue;
+    const entry = options[target];
+    if (!record(entry) || Object.entries(entry).some(([key, setting]) =>
+      (key !== "visible" && key !== "requireCredentials") || typeof setting !== "boolean")) {
+      return invalid("access.serviceLinks." + target);
+    }
+    serviceLinks[target] = { ...serviceLinks[target], ...entry };
+  }
+  return {
+    demoQuickSignIn: typeof value.demoQuickSignIn === "boolean" ? value.demoQuickSignIn : sharedAccessPolicy.demoQuickSignIn,
+    serviceLinks,
+  };
+}
+
 let config: Config | undefined;
 export function getConfig(): Config {
   if (config) return config;
@@ -144,20 +177,24 @@ export function getConfig(): Config {
   const data = readPrivateJson(configPath);
   if (!record(data) || !record(data.airflow)) return invalid("A1_FRONTEND_CONFIG");
   if (data.profile === "demo" && mode !== "demo") return invalid("демопрофиля BFF");
+  const access = accessPolicy(data.access);
   const partners = partnerTokens(data.partners);
   const airflow = { read: serviceAccount(data.airflow.read), trigger: serviceAccount(data.airflow.trigger) };
   if (airflow.read.username === airflow.trigger.username) return invalid("airflow");
   const apiBase = url("A1_API_BASE_URL", mode).href.replace(/\/+$/, "");
   const airflowApiBase = url("AIRFLOW_API_BASE_URL", mode).href.replace(/\/+$/, "");
-  const docsBase = mode === "remote"
+  const visible = access.serviceLinks;
+  const docsBase = !(visible.swagger.visible || visible.redoc.visible) ? undefined : mode === "remote"
     ? process.env.A1_API_DOCS_BASE_URL && url("A1_API_DOCS_BASE_URL", mode).href.replace(/\/+$/, "")
     : apiBase;
   config = {
-    mode, origin: publicUrl.origin, apiBase, airflowApiBase, partners, airflow,
+    mode, origin: publicUrl.origin, apiBase, airflowApiBase, partners, airflow, access,
     users: accounts(data.users, partners),
     links: {
-      airflow: url("AIRFLOW_UI_URL", mode).href, dag: url("AIRFLOW_DAG_URL", mode).href,
-      ...(docsBase && { apiDocs: { swagger: docsBase + "/docs", redoc: docsBase + "/redoc" } }),
+      ...(visible.airflow.visible && { airflow: url("AIRFLOW_UI_URL", mode).href }),
+      ...(visible.dag.visible && { dag: url("AIRFLOW_DAG_URL", mode).href }),
+      ...(docsBase && visible.swagger.visible && { swagger: docsBase + "/docs" }),
+      ...(docsBase && visible.redoc.visible && { redoc: docsBase + "/redoc" }),
     },
     state: privateDirectory(configuredPath("A1_FRONTEND_STATE")),
     demoFile: mode === "demo" ? join(dirname(configPath), "frontend-test-users.json") : undefined,
@@ -169,6 +206,10 @@ export function demoAllowed(request: Request): boolean {
   const cfg = getConfig();
   return cfg.mode === "demo" && process.env.A1_DEMO_DIRECT === "1" &&
     request.headers.get("host") === new URL(cfg.origin).host;
+}
+
+export function demoSignInAllowed(request: Request): boolean {
+  return demoAllowed(request) && getConfig().access.demoQuickSignIn;
 }
 
 export function demoAccounts(request: Request): { frontend: DemoAccount[]; airflow: DemoAccount[] } {

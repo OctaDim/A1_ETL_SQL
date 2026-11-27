@@ -268,7 +268,9 @@ def prepare_frontend(local, env, log_path, run_logged):
                    label="Не удалось установить зависимости frontend")
         save_json(deps_stamp, dependency_key)
 
-    build_files = dependency_files + list(FRONTEND.glob("next.config.*")) + [FRONTEND / "tsconfig.json"]
+    build_files = dependency_files + list(FRONTEND.glob("next.config.*")) + [
+        FRONTEND / "tsconfig.json", FRONTEND / "config" / "frontend-access.json",
+    ]
     for directory in ("src", "public"):
         build_files.extend(path for path in (FRONTEND / directory).rglob("*") if path.is_file())
     build_key = digest_files(build_files) + ":" + dependency_key

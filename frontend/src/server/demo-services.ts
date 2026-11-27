@@ -1,6 +1,6 @@
 import { requestAirflowToken } from "./airflow.ts";
-import { ensureOrigin, requirePermission } from "./auth.ts";
-import { demoAccounts, demoAllowed, getConfig } from "./config.ts";
+import { authenticate, ensureOrigin, requirePermission } from "./auth.ts";
+import { demoAccounts, demoAllowed, getConfig, serviceTargets } from "./config.ts";
 import { HttpError, json, readRequestJson, record } from "./http.ts";
 
 const airflowSessionMarker = "a1_demo_airflow";
@@ -18,21 +18,28 @@ export function clearDemoAirflowSession(request: Request, headers: Headers) {
   if (marker && demoAllowed(request)) setAirflowCookies(headers, "", 0);
 }
 
-export async function enterDemoService(request: Request) {
-  if (!demoAllowed(request)) throw new HttpError(404, "Демонстрационный доступ недоступен.");
+export async function enterService(request: Request, demoOnly = false) {
+  const demo = demoAllowed(request);
+  if (demoOnly && !demo) throw new HttpError(404, "Демонстрационный доступ недоступен.");
   ensureOrigin(request);
   const user = await requirePermission(request, "services.admin_links");
   const data = await readRequestJson(request);
-  const { airflow, dag, apiDocs } = getConfig().links;
-  const links = { airflow, dag, swagger: apiDocs?.swagger, redoc: apiDocs?.redoc };
-  if (!record(data) || typeof data.target !== "string" || !Object.hasOwn(links, data.target)) {
-    throw new HttpError(400, "Выберите сервис из списка.");
-  }
-  const href = links[data.target as keyof typeof links];
+  if (!record(data)) throw new HttpError(400, "Выберите сервис из списка.");
+  const target = serviceTargets.find((entry) => entry === data.target);
+  if (!target) throw new HttpError(400, "Выберите сервис из списка.");
+  const config = getConfig();
+  const href = config.links[target];
   if (!href) throw new HttpError(404, "Ссылка на сервис отсутствует.");
+  if (config.access.serviceLinks[target].requireCredentials) {
+    if (typeof data.login !== "string" || typeof data.password !== "string") {
+      throw new HttpError(401, "Введите логин и пароль для перехода.");
+    }
+    if (data.login !== user.login) throw new HttpError(401, "Неверный логин или пароль.");
+    await authenticate(data.login, data.password, request.headers.get("x-a1-client-ip") ?? "");
+  }
   const response = json({ href });
 
-  if (data.target === "airflow" || data.target === "dag") {
+  if (demo && (target === "airflow" || target === "dag")) {
     const account = demoAccounts(request).airflow.find(({ login }) => login === user.login);
     if (!account) throw new HttpError(403, "Для этой учётной записи недоступен вход в Airflow.");
     const token = await requestAirflowToken({ username: account.login, password: account.password });

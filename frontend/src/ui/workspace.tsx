@@ -37,7 +37,7 @@ export function Workspace() {
   const demoRole = session.value?.demoRole;
   const role = demoRole ? t(demoRole) : user?.login;
   const displayedLogin = user?.partnerId ? partnerLabel(user.partnerId, isDemo) : user?.login;
-  const showDemoLogin = isDemo && user === null;
+  const showDemoLogin = Boolean(session.value?.demoQuickSignIn) && user === null;
   const reportPermission = can(user, "reports.read_all");
   const readAirflow = can(user, "airflow.read");
   const triggerAirflow = can(user, "airflow.trigger");
@@ -100,7 +100,7 @@ export function Workspace() {
     {active && <nav className="nav-bar" aria-label={t("Основная навигация")}>
       <div className="container workspace-navigation">
         <Tabs tabs={tabs} value={active} onChange={setTab} />
-        {session.value?.links && <ServiceLinks links={session.value.links} demo={isDemo} />}
+        {user && !!session.value?.services.length && <ServiceLinks services={session.value.services} login={user.login} demo={isDemo} />}
       </div>
     </nav>}
     <main id="workspace" className="container workspace">
@@ -131,29 +131,27 @@ export function Workspace() {
   </>;
 }
 
-function ServiceLinks({ links, demo }: { links: NonNullable<Session["links"]>; demo: boolean }) {
+function ServiceLinks({ services, login, demo }: { services: Session["services"]; login: string; demo: boolean }) {
   const { t } = useI18n();
-  const [target, setTarget] = useState<string>();
+  const [target, setTarget] = useState<Session["services"][number]["target"]>();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<Error>();
   const airflowHint = t("Логин и пароль для Airflow выдаёт администратор установки.");
-  const destinations = [
-    { key: "airflow", label: t("Перейти в Airflow"), href: links.airflow, title: airflowHint },
-    { key: "dag", label: t("Перейти в DAG"), href: links.dag, title: airflowHint },
-    ...(links.apiDocs ? [
-      { key: "swagger", label: t("Перейти в Swagger"), href: links.apiDocs.swagger },
-      { key: "redoc", label: t("Перейти в ReDoc"), href: links.apiDocs.redoc },
-    ] : []),
-  ];
+  const labels = { airflow: t("Перейти в Airflow"), dag: t("Перейти в DAG"), swagger: t("Перейти в Swagger"), redoc: t("Перейти в ReDoc") };
+  const selected = services.find((service) => service.target === target);
+  const defaultDemo = services.length === 4 && services.every((service) => !service.requireCredentials);
 
-  async function proceed() {
-    if (!target || opening) return;
+  async function proceed(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || opening) return;
+    const body = new FormData(event.currentTarget);
     const tab = window.open("", "_blank");
     if (tab) tab.opener = null;
     setOpening(true);
     setError(undefined);
     try {
-      const { href } = await requestJson<{ href: string }>("demo-service", postJson({ target }));
+      const credentials = selected.requireCredentials ? { login: body.get("login"), password: body.get("password") } : {};
+      const { href } = await requestJson<{ href: string }>("service-entry", postJson({ target, ...credentials }));
       if (tab && !tab.closed) tab.location.replace(href);
       else window.location.assign(href);
       setTarget(undefined);
@@ -167,28 +165,34 @@ function ServiceLinks({ links, demo }: { links: NonNullable<Session["links"]>; d
 
   return <>
     <div className="workspace-links" role="group" aria-label={t("Ссылки на сервисы")}>
-      {destinations.map(({ key, href, label, title }) => demo
-        ? <button key={key} type="button" onClick={() => { setTarget(key); setError(undefined); }}>
-          {label}<Icon name="out" />
+      {services.map(({ target: service, href, requireCredentials }) => demo || requireCredentials
+        ? <button key={service} type="button" onClick={() => { setTarget(service); setError(undefined); }}>
+          {labels[service]}<Icon name="out" />
         </button>
-        : <a key={key} href={href} title={title} target="_blank" rel="noreferrer">{label}<Icon name="out" /></a>)}
+        : <a key={service} href={href} title={service === "airflow" || service === "dag" ? airflowHint : undefined}
+          target="_blank" rel="noreferrer">{labels[service]}<Icon name="out" /></a>)}
     </div>
-    {demo && <Modal open={Boolean(target)} title={t("Демонстрационный доступ")} onClose={() => {
+    <Modal open={Boolean(selected)} title={t(selected?.requireCredentials ? "Подтвердите вход" : "Демонстрационный доступ")} onClose={() => {
       if (!opening) setTarget(undefined);
     }}>
-      <Notice tone="warning">
-        <p>{t("В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены.")}{" "}
-          <strong>{t("Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.")}</strong>{" "}
-          {t("Для ещё большей безопасности, отключить режим просмотра Swagger и Redoc.")}</p>
-      </Notice>
-      <ErrorNotice error={error} />
-      <div className="dialog-actions">
-        <button className="button secondary" type="button" disabled={opening} onClick={() => setTarget(undefined)}>{t("Отмена")}</button>
-        <button className="button primary" type="button" disabled={opening} onClick={() => void proceed()}>
-          {opening ? t("Открываем…") : t("Продолжить")}
-        </button>
-      </div>
-    </Modal>}
+      <form className="dialog-form" onSubmit={(event) => void proceed(event)}>
+        {selected?.requireCredentials ? <>
+          <p>{t("Введите учётные данные текущей сессии для перехода.")}</p>
+          <label>{t("Логин")}<input name="login" defaultValue={login} autoComplete="username" required /></label>
+          <label>{t("Пароль")}<input name="password" type="password" autoComplete="current-password" required /></label>
+        </> : <Notice tone="warning">
+          <p>{t(defaultDemo ? "В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены."
+            : "Для этого перехода в деморежиме повторный вход отключён.")}{" "}
+            <strong>{t("Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.")}</strong>{" "}
+            {t("Для ещё большей безопасности, отключить режим просмотра Swagger и Redoc.")}</p>
+        </Notice>}
+        <ErrorNotice error={error} />
+        <div className="dialog-actions">
+          <button className="button secondary" type="button" disabled={opening} onClick={() => setTarget(undefined)}>{t("Отмена")}</button>
+          <button className="button primary" type="submit" disabled={opening}>{opening ? t("Открываем…") : t("Продолжить")}</button>
+        </div>
+      </form>
+    </Modal>
   </>;
 }
 
