@@ -349,7 +349,8 @@ td .file-link { min-inline-size: 10rem; }
 .metrics dt { color: var(--muted); font-size: .81rem; }
 .metrics dd { margin: .06rem 0 0; font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .metrics .metric-error { background: var(--red-wash); color: var(--red); }
-.metric-error dt { color: inherit; font-weight: 650; }
+.metrics .metric-info { background: var(--blue-wash); color: var(--blue); }
+.metrics :is(.metric-error, .metric-info) dt { color: inherit; font-weight: 650; }
 .reason-list { display: flex; flex-direction: column; gap: .2rem; max-width: 32rem; list-style: none; padding: 0; }
 .reason-list li { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem .45rem; background: var(--canvas); }
 .inline-details { min-width: 8rem; }

@@ -98,7 +98,9 @@ function FileReport({ id, attemptId, partnerId, revision }: {
         <div><dt>Прочитано строк</dt><dd>{result.rows_read}</dd></div>
         <div><dt>Принято</dt><dd>{result.accepted}</dd></div>
         <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>Отклонено</dt><dd>{result.rejected}</dd></div>
-        <div><dt>Изменено начислений</dt><dd>{result.changed}</dd></div>
+        <div className={result.changed > 0 ? "metric-info" : undefined}>
+          <dt>Изменено начислений</dt><dd>{result.changed}</dd>
+        </div>
       </dl>
       {result.file_error && <Notice tone="error"><strong>Ошибка файла</strong> {describeReason(result.file_error)}</Notice>}
       {result.duplicate_of && <Notice>Повтор файла <code>{result.duplicate_of}</code></Notice>}

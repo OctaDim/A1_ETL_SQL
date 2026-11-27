@@ -590,6 +590,10 @@ try {
   const errorMetric = report.locator(".metrics .metric-error");
   assert.equal(await errorMetric.locator("dd").innerText(), "1");
   assert.equal(await report.locator(".metrics > div:has(dt:text-is('Принято')).metric-error").count(), 0);
+  const changedMetric = report.locator(".metrics > div").filter({ hasText: "Изменено начислений" });
+  assert.equal(await changedMetric.locator("dd").innerText(), "1");
+  assert.equal(await changedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor), "rgb(234, 242, 251)");
+  assert.equal(await changedMetric.locator("dt").evaluate((label) => getComputedStyle(label).color), "rgb(35, 78, 121)");
   const reasons = report.getByRole("list", { name: "Причины отклонений" });
   assert.deepEqual(await reasons.locator(".attention-error").allTextContents(), ["Отрицательная длительность", "1"]);
   assert.ok(await rejectionMarks.first().evaluate((element) => {
@@ -600,7 +604,8 @@ try {
     headers, data: { params: { file_id: receipt.file_id } },
   });
   assert.equal(quality.status(), 200);
-  const payload = (await quality.json()).data;
+  const qualityResponse = await quality.json();
+  const payload = qualityResponse.data;
   assert.equal(payload.accepted, 1);
   assert.equal(payload.rejected, 1);
   assert.ok(Object.keys(payload.reasons).length > 0);
@@ -609,6 +614,13 @@ try {
   });
   assert.equal(partialQuality.status(), 200);
   assert.equal((await partialQuality.json()).data.accepted, 1);
+  stage = "нулевое число изменений начислений без акцента";
+  await page.route((url) => url.pathname === bff + "app/partner-file-report", (route) =>
+    route.fulfill({ json: { ...qualityResponse, data: { ...payload, changed: 0 } } }), { times: 1 });
+  await report.getByRole("button", { name: "Обновить статус" }).click();
+  const unchangedMetric = changedMetric.filter({ has: page.getByText("0", { exact: true }) });
+  await unchangedMetric.waitFor();
+  assert.equal(await unchangedMetric.getAttribute("class"), null);
   stage = "каталог специалиста";
   await login("specialist-a1");
   await catalogue({ healthChecks: staffChecks, upload: false, forbidden: ["Готовность приёма файлов"] });
