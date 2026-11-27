@@ -15,9 +15,12 @@ export function loadUploadLimits() {
     if (process.env.A1_MAX_UPLOAD_BYTES !== undefined) {
       limits.upload_max_bytes = Number(process.env.A1_MAX_UPLOAD_BYTES);
     }
-    if (Object.entries(limits).some(([key, value]) => !(value === null && indefiniteRetention.has(key)) &&
+    if (typeof limits.spool_cleanup_time !== "string" || limits.spool_cleanup_time.length !== 5 ||
+        !/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(limits.spool_cleanup_time) ||
+        Object.entries(limits).some(([key, value]) => key !== "spool_cleanup_time" && !(value === null && indefiniteRetention.has(key)) &&
         (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)) ||
-        limits.upload_max_bytes > limits.spool_max_bytes || limits.upload_timeout_seconds > 2_147_483) {
+        limits.upload_max_bytes > limits.spool_max_bytes || limits.upload_timeout_seconds > 2_147_483 ||
+        limits.spool_cleanup_free_percent > 100) {
       throw new Error();
     }
     return limits;

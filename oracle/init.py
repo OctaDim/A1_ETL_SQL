@@ -14,6 +14,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.serialization import pkcs12
 
+from a1_service.limits import load_limits
 from oracle.launcher import checked, docker, valid_password, write_private
 from oracle.sql_files import sql
 from oracle.transport import server_tls
@@ -107,7 +108,14 @@ def ensure_users(admin, credentials):
                 statement = sql("provision", f"create_{role}")
                 cursor.execute(statement.replace("__GENERATED_PASSWORD__", password))
             cursor.execute(sql("provision", f"grant_{role}_session"))
-        cursor.execute(sql("provision", "owner_service_quota"))
+        ensure_owner_quota(cursor, load_limits().oracle_owner_data_quota_mib)
+
+
+def ensure_owner_quota(cursor, minimum_mib):
+    current = query(cursor, "provision", "owner_current_quota", username="ETL_TEST", tablespace="DATA")
+    if not current or 0 <= current[0][0] < minimum_mib * 1024**2:
+        statement = sql("provision", "owner_service_quota").replace("__QUOTA_MIB__", str(minimum_mib))
+        cursor.execute(statement)
 
 
 def install_service_schema(owner):

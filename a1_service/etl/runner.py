@@ -17,7 +17,7 @@ from a1_service.diagnostics import error_type, event
 from a1_service.etl.staging import stage_file
 from a1_service.limits import load_limits
 from a1_service.partner.registry import register
-from a1_service.partner.spool import uploads, utc_now
+from a1_service.partner.spool import ensure_spool_root, processing_lock, uploads, utc_now
 from oracle.sql_files import sql
 
 DUPLICATE = """
@@ -176,10 +176,14 @@ async def run(mode="resume", receipt_date=None, run_id=None, *, limits=None):
         raise ValueError("Revalidation requires a receipt date")
     if receipt_date is not None and not isinstance(receipt_date, date):
         receipt_date = date.fromisoformat(receipt_date)
+    with processing_lock(ensure_spool_root()):
+        return await process_uploads(mode, receipt_date, run_id, limits or load_limits())
+
+
+async def process_uploads(mode, receipt_date, run_id, limits):
     identifier = hashlib.sha256(run_id.encode()).hexdigest()[:32] if run_id else uuid4().hex
     started = perf_counter_ns()
     event(logging.INFO, "run_started", run_id=identifier)
-    limits = limits or load_limits()
     jobs = limits.etl_parallelism
     pool = await asyncio.to_thread(connection_pool, "worker", maximum=jobs)
     processed = failed = 0

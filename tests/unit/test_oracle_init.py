@@ -8,6 +8,17 @@ import pytest
 from oracle import init
 
 
+@pytest.mark.parametrize(("current", "raise_quota"), [([], True), ([(512 * 1024**2,)], True),
+                                                       ([(16 * 1024**3,)], False), ([(-1,)], False)])
+def test_owner_service_quota_only_raises_the_existing_limit(monkeypatch, current, raise_quota):
+    monkeypatch.setattr(init, "query", lambda *args, **kwargs: current)
+    db = Database()
+    init.ensure_owner_quota(db, 1024)
+    assert [statement.strip() for statement, _ in db.commands] == (
+        ["ALTER USER ETL_TEST QUOTA 1024M ON DATA"] if raise_quota else []
+    )
+
+
 class Database:
     def __init__(self, *, fail=False):
         self.fail = fail

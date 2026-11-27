@@ -15,6 +15,7 @@ from a1_service.db import ROOT
 from a1_service.limits import load_limits
 
 FILE_ID = re.compile(r"[a-f0-9]{32}")
+PURGE_PREFIX = ".purging-"
 
 
 class ChecksumMismatch(ValueError):
@@ -74,6 +75,13 @@ def capacity_lock(root):
         yield
 
 
+@contextmanager
+def processing_lock(root, *, exclusive=False):
+    with (root / ".processing.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+
+
 def publish(staging, meta, *, end, checksum, size, complete):
     with capacity_lock(staging.parent):
         meta.update(received_at=end.isoformat(), checksum=checksum, byte_count=size,
@@ -124,7 +132,7 @@ class Upload:
         with capacity_lock(root):
             occupied = remaining = 0
             for entry in root.iterdir():
-                if not (FILE_ID.fullmatch(entry.name) or entry.name.startswith(".receiving-")):
+                if not (FILE_ID.fullmatch(entry.name) or entry.name.startswith((".receiving-", PURGE_PREFIX))):
                     continue
                 try:
                     size = (entry / "payload").stat().st_size
@@ -189,10 +197,17 @@ def uploads():
         except (BlockingIOError, FileNotFoundError):
             continue
 
+    return published_uploads(root)
+
+
+def published_uploads(root):
     result = []
     for path in root.iterdir():
-        if path.is_dir() and FILE_ID.fullmatch(path.name):
-            meta = json.loads((path / "metadata.json").read_text(encoding="utf-8"))
+        if FILE_ID.fullmatch(path.name) and not path.is_symlink() and path.is_dir():
+            metadata = path / "metadata.json"
+            if metadata.is_symlink():
+                continue
+            meta = json.loads(metadata.read_text(encoding="utf-8"))
             if meta["file_id"] != path.name:
                 raise ValueError("Upload metadata does not match its storage identifier")
             meta["received_at"] = datetime.fromisoformat(meta["received_at"])
