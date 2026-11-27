@@ -24,6 +24,14 @@ function DiskIcon() {
   </svg>;
 }
 
+function MailIcon() {
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="m3.5 7 8.5 6 8.5-6" />
+  </svg>;
+}
+
 export function ReportExportActions({ scope, disabled }: { scope: ReportScope; disabled?: boolean }) {
   const { locale, t } = useI18n();
   const [busy, setBusy] = useState(false);
@@ -118,7 +126,7 @@ export function ReportExportActions({ scope, disabled }: { scope: ReportScope; d
     <button className="button secondary small" type="button" disabled={disabled || busy} onClick={() => download("pdf")}><DiskIcon />PDF</button>
     <button className="button secondary small" type="button" disabled={disabled || busy} onClick={() => download("csv")}><DiskIcon />CSV</button>
     <button className="button secondary small" type="button" aria-haspopup="dialog" disabled={disabled || busy}
-      onClick={preview}><DiskIcon />E-MAIL</button>
+      onClick={preview}><MailIcon />E-MAIL</button>
     <ErrorNotice error={downloadError} />
     <Modal title={t("Выбор места сохранения")} open={browserDownload !== undefined} onClose={() => setBrowserDownload(undefined)}>
       <p>{t("Включите в настройках браузера запрос места сохранения для каждого файла. Затем нажмите «Скачать».")}</p>
