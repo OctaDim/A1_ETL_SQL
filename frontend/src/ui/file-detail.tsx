@@ -3,7 +3,7 @@ import { acceptanceRateTone, formatAcceptanceRate } from "../report-metrics";
 import { formatTime } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { BrowserError } from "./client";
-import { AttentionValue, ErrorNotice, Icon, Modal, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { AttentionValue, ErrorNotice, Icon, Modal, Notice, Pager, RejectedCount, Status, Table, Timing, statusLabel, type Column } from "./components";
 import { useOperation } from "./query";
 import { useI18n } from "./i18n";
 import { ReportExportActions } from "./report-export-actions";
@@ -71,11 +71,11 @@ function describeReason(reason: string, t: Translate) {
 
 export function callColumns(t: Translate, locale: Locale): Column<CallRow>[] {
   return [
-    { label: t("Вызов"), cell: (row) => <code>{row.call_id}</code> },
-    { label: t("Абонент"), cell: (row) => <code>{row.subscriber_id}</code> },
-    { label: t("Начало"), cell: (row) => formatTime(row.start_time, locale) },
-    { label: t("Секунды"), numeric: true, cell: (row) => row.duration_sec },
-    { label: t("Начисление"), numeric: true, cell: (row) => row.cost },
+    { label: t("Вызов"), sort: (row) => row.call_id, cell: (row) => <code>{row.call_id}</code> },
+    { label: t("Абонент"), sort: (row) => row.subscriber_id, cell: (row) => <code>{row.subscriber_id}</code> },
+    { label: t("Начало"), sort: (row) => Date.parse(row.start_time), cell: (row) => formatTime(row.start_time, locale) },
+    { label: t("Секунды"), numeric: true, sort: (row) => row.duration_sec, cell: (row) => row.duration_sec },
+    { label: t("Начисление"), numeric: true, sort: (row) => Number(row.cost), cell: (row) => row.cost },
   ];
 }
 
@@ -89,6 +89,10 @@ type ChargeChange = {
   line_number: number; call_id: string; changed_at: string; kind: ChangeKind;
   previous_values: ChargeSnapshot | null; new_values: ChargeSnapshot;
 };
+
+function chargeChangeLabel(kind: ChangeKind, t: Translate) {
+  return t(kind === "created" ? "Добавлено" : "Скорректировано");
+}
 
 function ChangeMetric({ label, count, highlight = false, show }: {
   label: string; count: number; highlight?: boolean; show: () => void;
@@ -118,11 +122,11 @@ function FileChanges({ id, attemptId, partnerId, kind }: {
       <Table label={t("Изменения начислений")} rows={changes.value.data} rowKey={(row) => row.line_number}
         empty={kind === "created" ? t("В этой попытке новых начислений нет.") : t("В этой попытке корректировок нет.")}
         columns={[
-          { label: t("Вызов"), cell: (row) => <code>{row.call_id}</code> },
-          { label: t("Операция"), cell: (row) => row.kind === "created" ? t("Добавлено") : t("Скорректировано") },
-          { label: t("Время изменения"), cell: (row) => formatTime(row.changed_at, locale) },
-          { label: t("До"), numeric: true, cell: (row) => row.previous_values?.cost ?? "—" },
-          { label: t("После"), numeric: true, cell: (row) => row.new_values.cost ?? "—" },
+          { label: t("Вызов"), sort: (row) => row.call_id, cell: (row) => <code>{row.call_id}</code> },
+          { label: t("Операция"), sort: (row) => chargeChangeLabel(row.kind, t), cell: (row) => chargeChangeLabel(row.kind, t) },
+          { label: t("Время изменения"), sort: (row) => Date.parse(row.changed_at), cell: (row) => formatTime(row.changed_at, locale) },
+          { label: t("До"), numeric: true, sort: (row) => Number(row.previous_values?.cost ?? NaN), cell: (row) => row.previous_values?.cost ?? "—" },
+          { label: t("После"), numeric: true, sort: (row) => Number(row.new_values.cost ?? NaN), cell: (row) => row.new_values.cost ?? "—" },
           { label: t("Значения"), cell: (row) => <ChargeComparison before={row.previous_values} after={row.new_values} /> },
         ]} />
       <Pager offset={offset} size={PAGE_SIZE} count={changes.value.data.length} onChange={setOffset} />
@@ -180,19 +184,19 @@ function FileReport({ id, attemptId, partnerId, revision }: {
       <Table label={t("Отклонённые строки")} rows={result.rejections} empty={t("Отклонённых строк нет.")}
         rowKey={(row) => String(row.line_number) + ":" + row.reason}
         columns={[
-          { label: t("Строка"), cell: (row) => <AttentionValue tone="error">{row.line_number}</AttentionValue> },
-          { label: t("Вызов"), cell: (row) => <code>{row.call_id ?? "—"}</code> },
-          { label: t("Причина"), cell: (row) => <AttentionValue tone="error">{describeReason(row.reason, t)}</AttentionValue> },
+          { label: t("Строка"), sort: (row) => row.line_number, cell: (row) => <AttentionValue tone="error">{row.line_number}</AttentionValue> },
+          { label: t("Вызов"), sort: (row) => row.call_id, cell: (row) => <code>{row.call_id ?? "—"}</code> },
+          { label: t("Причина"), sort: (row) => describeReason(row.reason, t), cell: (row) => <AttentionValue tone="error">{describeReason(row.reason, t)}</AttentionValue> },
         ]} />
       <Pager offset={rejectionOffset} size={PAGE_SIZE} count={result.rejections.length} onChange={setRejectionOffset} />
       <h3>{t("Сводка по абонентам")}</h3>
       <Table label={t("Сводка по абонентам")} rows={result.subscriber_summary} empty={t("Успешных вызовов нет.")}
         rowKey={(row) => row.subscriber_id}
         columns={[
-          { label: t("Абонент"), cell: (row) => <code>{row.subscriber_id}</code> },
-          { label: t("Вызовы"), numeric: true, cell: (row) => row.successful_calls },
-          { label: t("Секунды"), numeric: true, cell: (row) => row.duration_sec },
-          { label: t("Начисление"), numeric: true, cell: (row) => row.cost },
+          { label: t("Абонент"), sort: (row) => row.subscriber_id, cell: (row) => <code>{row.subscriber_id}</code> },
+          { label: t("Вызовы"), numeric: true, sort: (row) => row.successful_calls, cell: (row) => row.successful_calls },
+          { label: t("Секунды"), numeric: true, sort: (row) => row.duration_sec, cell: (row) => row.duration_sec },
+          { label: t("Начисление"), numeric: true, sort: (row) => Number(row.cost), cell: (row) => row.cost },
         ]} />
       <Pager offset={summaryOffset} size={PAGE_SIZE} count={result.subscriber_summary.length} onChange={setSummaryOffset} />
     </>}
@@ -203,7 +207,7 @@ function FileReport({ id, attemptId, partnerId, revision }: {
     <ErrorNotice error={records.error} />
     {records.value && <>
       <Table label={t("Принятые записи")} rows={records.value.data} rowKey={(row) => row.line_number}
-        columns={[{ label: t("Строка"), cell: (row) => row.line_number }, ...callColumns(t, locale)]}
+        columns={[{ label: t("Строка"), sort: (row) => row.line_number, cell: (row) => row.line_number }, ...callColumns(t, locale)]}
         empty={t("Принятых записей нет.")} />
       <Pager offset={recordOffset} size={PAGE_SIZE} count={records.value.data.length} onChange={setRecordOffset} />
     </>}
@@ -263,14 +267,14 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
         <Table label={t("Попытки обработки")} rows={value.attempts} rowKey={(row) => row.attempt_id}
           empty={t("На этой странице попыток нет.")}
           columns={[
-            { label: t("ID обработки"), cell: (row) => <button className="text-button" type="button"
+            { label: t("ID обработки"), sort: (row) => row.attempt_id, cell: (row) => <button className="text-button" type="button"
               aria-pressed={(attemptId ?? value.latest_attempt) === row.attempt_id}
-              onClick={() => setAttemptId(row.attempt_id)}>{"№ " + row.attempt_id}</button> },
-            { label: t("Создана"), cell: (row) => formatTime(row.created, locale) },
-            { label: t("Режим"), cell: (row) => <code>{row.mode_name}</code> },
-            { label: t("Статус"), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
-            { label: t("Принято"), numeric: true, cell: (row) => row.accepted },
-            { label: t("Отклонено"), numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
+              onClick={() => setAttemptId(row.attempt_id)}>{row.attempt_id}</button> },
+            { label: t("Создана"), sort: (row) => Date.parse(row.created), cell: (row) => formatTime(row.created, locale) },
+            { label: t("Режим"), sort: (row) => row.mode_name, cell: (row) => <code>{row.mode_name}</code> },
+            { label: t("Статус"), sort: (row) => statusLabel(row.state, t), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
+            { label: t("Принято"), numeric: true, sort: (row) => row.accepted, cell: (row) => row.accepted },
+            { label: t("Отклонено"), numeric: true, sort: (row) => row.rejected, cell: (row) => <RejectedCount value={row.rejected} /> },
           ]} />
         <Pager offset={offset} size={PAGE_SIZE} count={value.attempts.length} onChange={setOffset} />
         <FileReport key={attemptId ?? "latest"} id={id} attemptId={attemptId} partnerId={partnerId} revision={revision} />

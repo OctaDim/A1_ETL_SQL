@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { BrowserError, execute, partnerLabel, uploadPartnerFile, type AppResult, type UploadReceipt } from "./client";
-import { AttentionValue, ErrorNotice, FilePicker, Icon, Modal, Notice, Table, Timing } from "./components";
+import { AttentionValue, ErrorNotice, FilePicker, Icon, Modal, Notice, Table, Timing, statusLabel } from "./components";
 import { FileStatus, type FileRow } from "./file-detail";
 import { useI18n } from "./i18n";
+import type { Translate } from "./translations";
 
 const STATUS_POLL_MS = 4000;
 type FileChange = (file: FileRow, registered: boolean) => void;
@@ -14,15 +15,31 @@ type UploadRow = {
   sent: number;
   started: boolean;
   receipt?: AppResult<UploadReceipt>;
+  file?: FileRow;
   error?: Error;
 };
 
-function ProcessingStatus({ result, partnerId, onFileChange }: {
-  result: AppResult<UploadReceipt>; partnerId?: string; onFileChange?: FileChange;
+function processingState(receipt: UploadReceipt, file?: FileRow) {
+  return file?.state ?? (receipt.state === "queued" ? "awaiting_registration" : receipt.state);
+}
+
+function uploadStatusLabel(row: UploadRow, t: Translate) {
+  if (row.error) return t("Ошибка");
+  if (row.receipt) return statusLabel(processingState(row.receipt.data, row.file), t);
+  if (!row.started) return t("В очереди на отправку");
+  return row.sent >= row.size ? t("Ожидает подтверждения") : t("Отправляется");
+}
+
+function transferPercent(row: UploadRow) {
+  if (row.receipt && row.receipt.data.upload_complete !== false) return 100;
+  return row.size ? Math.min(100, Math.floor(row.sent * 100 / row.size)) : 0;
+}
+
+function ProcessingStatus({ result, file, partnerId, onFileChange }: {
+  result: AppResult<UploadReceipt>; file?: FileRow; partnerId?: string; onFileChange?: FileChange;
 }) {
   const { t } = useI18n();
-  const [file, setFile] = useState<FileRow>();
-  const { file_id: fileId, state: initialState, upload_complete: complete } = result.data;
+  const { file_id: fileId, upload_complete: complete } = result.data;
   const mayRead = Boolean(onFileChange);
   const publish = useEffectEvent((current: FileRow, registered: boolean) => onFileChange?.(current, registered));
 
@@ -40,7 +57,6 @@ function ProcessingStatus({ result, partnerId, onFileChange }: {
         if (data.state !== previousState) {
           const registered = previousState === undefined;
           previousState = data.state;
-          setFile(data);
           publish(data, registered);
         }
         if (data.state !== "pending") return;
@@ -58,7 +74,7 @@ function ProcessingStatus({ result, partnerId, onFileChange }: {
   const partial = uploadComplete === false || uploadComplete === 0;
   return <div className="actions">
     <strong>{partial ? t("Принята часть файла") : t("Файл принят")}</strong>
-    <FileStatus state={file?.state ?? (initialState === "queued" ? "awaiting_registration" : initialState)}
+    <FileStatus state={processingState(result.data, file)}
       rejected={file?.rejected} corrected={file?.corrected} />
     <AttentionValue tone={partial ? "warning" : undefined}>HTTP {result.status}</AttentionValue>
     <Timing milliseconds={result.db_elapsed_ms} />
@@ -68,9 +84,8 @@ function ProcessingStatus({ result, partnerId, onFileChange }: {
 function ReceiptStatus({ row, partnerId, onFileChange }: { row: UploadRow; partnerId?: string; onFileChange?: FileChange }) {
   const { t } = useI18n();
   if (row.error) return <ErrorNotice error={row.error} />;
-  if (row.receipt) return <ProcessingStatus result={row.receipt} partnerId={partnerId} onFileChange={onFileChange} />;
-  if (!row.started) return t("В очереди на отправку");
-  return row.sent >= row.size ? t("Ожидает подтверждения") : t("Отправляется");
+  if (row.receipt) return <ProcessingStatus result={row.receipt} file={row.file} partnerId={partnerId} onFileChange={onFileChange} />;
+  return uploadStatusLabel(row, t);
 }
 
 export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onFileChange, onOpenReport }: {
@@ -162,18 +177,22 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onF
     <p className="hint">{t("Файлы отправляются по порядку. ETL проверит формат и содержимое после приёма.")}</p>
     {rows.length > 0 && <div className="upload-results">
       <Table label={t("Результаты загрузки")} rows={rows} rowKey={(row) => row.id} columns={[
-        { label: t("Файл"), cell: (row) => <>
+        { label: t("Файл"), sort: (row) => row.filename, cell: (row) => <>
           <span className="upload-filename">{row.filename}</span>
           {row.receipt && <code className="file-id">{row.receipt.data.file_id}</code>}
         </> },
-        { label: t("Передача"), cell: (row) => {
-          const complete = row.receipt && row.receipt.data.upload_complete !== false;
-          const percent = complete ? 100 : row.size ? Math.min(100, Math.floor(row.sent * 100 / row.size)) : 0;
+        { label: t("Передача"), sort: transferPercent, cell: (row) => {
+          const percent = transferPercent(row);
           return <div className="upload-progress">
             <progress value={percent} max={100} aria-label={t("Передача файла {filename}", { filename: row.filename })} /><span>{percent}%</span>
           </div>;
         } },
-        { label: t("Результат"), cell: (row) => <ReceiptStatus row={row} partnerId={partnerId} onFileChange={onFileChange} /> },
+        { label: t("Результат"), sort: (row) => uploadStatusLabel(row, t), cell: (row) => (
+          <ReceiptStatus row={row} partnerId={partnerId} onFileChange={onFileChange && ((file, registered) => {
+            setRows((current) => current.map((entry) => entry.id === row.id ? { ...entry, file } : entry));
+            onFileChange(file, registered);
+          })} />
+        ) },
         ...(onOpenReport ? [{ label: t("Отчёт"), cell: ({ receipt }: UploadRow) => receipt && (
           <button type="button" className="button small secondary"
             onClick={(event) => onOpenReport(receipt.data, event.currentTarget)}>{t("Отчет по файлу")}</button>

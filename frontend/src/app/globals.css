@@ -400,6 +400,21 @@ table { width: 100%; border-collapse: collapse; font-size: .88rem; }
 th, td { padding: .32rem .7rem; text-align: start; vertical-align: middle; }
 th { background: var(--canvas); color: var(--muted); font-size: .76rem; white-space: nowrap; }
 .table-scroll thead th { position: sticky; inset-block-start: 0; z-index: 1; }
+.table-heading { display: inline-flex; align-items: center; gap: .3rem; }
+.table-sort-button {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: .25rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.table-sort-button:hover { background: var(--blue-wash); color: var(--blue); }
+th[aria-sort] .table-sort-button { background: var(--selection); color: var(--blue); }
 td { border-block-start: 1px solid var(--border); }
 tbody tr:hover { background: #f7faf9; }
 tbody tr[data-selected="true"] { background: var(--selection); }

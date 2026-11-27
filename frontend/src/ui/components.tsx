@@ -1,7 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { BrowserError } from "./client";
 import { useI18n } from "./i18n";
-import { translateDiagnostic } from "./translations";
+import { sortTableRows, type SortDirection, type SortValue } from "./table-sorting";
+import { translateDiagnostic, type Translate } from "./translations";
 
 type IconName = "files" | "report" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "out" | "chevron" | "refresh" | "arrow";
 
@@ -67,11 +68,19 @@ const statuses: Record<string, [label: string, tone: string]> = {
   upstream_failed: ["Ошибка предыдущего шага", "red"],
 };
 
+function statusInfo(value?: string | null) {
+  return value && Object.hasOwn(statuses, value) ? statuses[value] : undefined;
+}
+
+export function statusLabel(value: string | null | undefined, t: Translate) {
+  const known = statusInfo(value);
+  return known ? t(known[0]) : value || t("Без статуса");
+}
+
 export function Status({ value, label, decorated = true }: { value?: string | null; label?: string; decorated?: boolean }) {
   const { t } = useI18n();
-  const known = value && Object.hasOwn(statuses, value) ? statuses[value] : undefined;
-  const text = label ?? (known ? t(known[0]) : value || t("Без статуса"));
-  const tone = known?.[1] ?? "slate";
+  const text = label ?? statusLabel(value, t);
+  const tone = statusInfo(value)?.[1] ?? "slate";
   return <span className={"status status-" + tone} data-status={value ?? undefined} data-undecorated={!decorated || undefined}>
     {decorated && <span className="status-dot" aria-hidden="true" />}{text}
   </span>;
@@ -128,8 +137,16 @@ export function Timing({ milliseconds }: { milliseconds?: number | null }) {
   </span>;
 }
 
-export type Column<Row> = { label: string; cell: (row: Row) => ReactNode; numeric?: boolean };
+export type Column<Row> = { label: string; cell: (row: Row) => ReactNode; numeric?: boolean; sort?: (row: Row) => SortValue };
 const VISIBLE_TABLE_ROWS = 5;
+
+function SortIcon({ direction }: { direction?: SortDirection }) {
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none"
+    stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    {direction !== "descending" && <path d={direction ? "M8 12V4m-3 3 3-3 3 3" : "M5 12V4m-2 2 2-2 2 2"} />}
+    {direction !== "ascending" && <path d={direction ? "M8 4v8m-3-3 3 3 3-3" : "M11 4v8m-2-2 2 2 2-2"} />}
+  </svg>;
+}
 
 export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selectedKey, empty = "Записей за выбранный период нет." }: {
   rows: Row[];
@@ -140,15 +157,27 @@ export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selecte
   selectedKey?: string | number;
   empty?: string;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const scrollPort = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  const [order, setOrder] = useState<{ index: number; direction: SortDirection }>();
+  const direction = order?.direction;
+  const sortValue = order && columns[order.index]?.sort;
+  const displayedRows = useMemo(() => sortValue && direction ? sortTableRows(rows, sortValue, direction, locale) : rows,
+    [rows, sortValue, direction, locale]);
+
+  function cycleSort(index: number) {
+    setOrder((current) => {
+      if (current?.index !== index) return { index, direction: "descending" };
+      return current.direction === "descending" ? { index, direction: "ascending" } : undefined;
+    });
+  }
 
   useLayoutEffect(() => {
     const viewport = scrollPort.current;
     const table = tableRef.current;
     if (!viewport || !table) return;
-    if (rows.length <= VISIBLE_TABLE_ROWS) {
+    if (displayedRows.length <= VISIBLE_TABLE_ROWS) {
       viewport.style.removeProperty("--table-window-height");
       return;
     }
@@ -165,16 +194,23 @@ export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selecte
     for (const row of visibleRows) observer.observe(row);
     measure();
     return () => observer.disconnect();
-  }, [rows]);
+  }, [displayedRows]);
 
-  if (rows.length === 0) return <Notice>{t(empty)}</Notice>;
+  if (displayedRows.length === 0) return <Notice>{t(empty)}</Notice>;
   return <div ref={scrollPort} className="table-scroll" tabIndex={0} role="region" aria-label={label}>
     <table ref={tableRef}>
       <caption className="sr-only">{label}</caption>
-      <thead><tr>{columns.map(({ label, numeric }, index) => (
-        <th key={index} scope="col" className={numeric ? "numeric" : undefined}>{label}</th>
-      ))}</tr></thead>
-      <tbody>{rows.map((row) => <tr key={rowKey(row)} className={rowClassName?.(row)}
+      <thead><tr>{columns.map(({ label, numeric, sort }, index) => {
+        const current = sort && order?.index === index ? direction : undefined;
+        const action = t(current === "descending" ? "Сортировать «{column}» по возрастанию" : current === "ascending"
+          ? "Сбросить сортировку «{column}»" : "Сортировать «{column}» по убыванию", { column: label });
+        return <th key={index} scope="col" className={numeric ? "numeric" : undefined}
+          aria-label={sort ? label : undefined} aria-sort={current}>
+          {sort ? <span className="table-heading">{label}<button type="button" className="table-sort-button"
+            aria-label={action} title={action} onClick={() => cycleSort(index)}><SortIcon direction={current} /></button></span> : label}
+        </th>;
+      })}</tr></thead>
+      <tbody>{displayedRows.map((row) => <tr key={rowKey(row)} className={rowClassName?.(row)}
         data-selected={rowKey(row) === selectedKey || undefined}>
         {columns.map(({ numeric, cell }, index) => (
           <td key={index} className={numeric ? "numeric" : undefined}>{cell(row)}</td>

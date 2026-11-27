@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { acceptanceRateTone, formatAcceptanceRate } from "../report-metrics";
+import { acceptanceRate, acceptanceRateTone, formatAcceptanceRate } from "../report-metrics";
 import { apiDateRange, defaultReportDateRange, formatTime, minskDay } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { can, partnerLabel, type Params, type PartnerChoices, type User } from "./client";
-import { AttentionValue, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { AttentionValue, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, statusLabel, type Column } from "./components";
 import { DateFilter } from "./date-picker";
 import { callColumns, FileDetail, FileStatus, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
 import { UploadForm } from "./partner-upload-form";
@@ -17,22 +17,22 @@ type SelectFile = (id: string, opener: HTMLButtonElement) => void;
 
 function fileColumns(t: Translate, locale: Locale, onSelect: SelectFile, selected?: string | null): Column<FileRow>[] {
   return [
-    { label: t("Файл"), cell: (row) => <button type="button" className="text-button file-link"
+    { label: t("Файл"), sort: (row) => row.filename, cell: (row) => <button type="button" className="text-button file-link"
       aria-pressed={selected === undefined ? undefined : selected === row.file_id}
       onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
       {row.filename}<Icon name="chevron" />
     </button> },
-    { label: t("Получен"), cell: (row) => <time dateTime={row.received_at}>{formatTime(row.received_at, locale)}</time> },
-    { label: t("Статус"), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
-    { label: t("ID последней обработки"), numeric: true, cell: (row) => row.latest_attempt ?? "—" },
-    { label: t("Прочитано/Принято"), numeric: true, cell: ({ accepted, rows_read, state }) => {
+    { label: t("Получен"), sort: (row) => Date.parse(row.received_at), cell: (row) => <time dateTime={row.received_at}>{formatTime(row.received_at, locale)}</time> },
+    { label: t("Статус"), sort: (row) => statusLabel(row.state, t), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
+    { label: t("ID последней обработки"), numeric: true, sort: (row) => row.latest_attempt, cell: (row) => row.latest_attempt ?? "—" },
+    { label: t("Прочитано/Принято"), numeric: true, sort: (row) => acceptanceRate(row.accepted, row.rows_read), cell: ({ accepted, rows_read, state }) => {
       const value = formatAcceptanceRate(accepted, rows_read, locale);
       const tone = acceptanceRateTone(accepted, rows_read, state);
       return tone === "warning"
         ? <Status value="partial" label={value} decorated={false} />
         : <AttentionValue tone={tone}>{value}</AttentionValue>;
     } },
-    { label: t("Размер, Б"), numeric: true, cell: (row) => row.byte_count },
+    { label: t("Размер, Б"), numeric: true, sort: (row) => row.byte_count, cell: (row) => row.byte_count },
   ];
 }
 
@@ -115,38 +115,38 @@ function reportTable(t: Translate, locale: Locale, view: View, rows: ReportRow[]
   const label = t(views[view].title);
   switch (view) {
     case "files":
-      return <Table label={label} rows={rows as FileRow[]} rowKey={(row) => row.file_id}
+      return <Table key={view} label={label} rows={rows as FileRow[]} rowKey={(row) => row.file_id}
         selectedKey={selected ?? undefined} columns={fileColumns(t, locale, onSelect, selected)} />;
     case "attempts":
-      return <Table label={label} rows={rows as AttemptRow[]} rowKey={(row) => row.attempt_id} columns={[
-        { label: t("Файл"), cell: (row) => <button type="button" className="text-button"
+      return <Table key={view} label={label} rows={rows as AttemptRow[]} rowKey={(row) => row.attempt_id} columns={[
+        { label: t("Файл"), sort: (row) => row.file_id, cell: (row) => <button type="button" className="text-button"
           onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
           <code className="id">{row.file_id}</code><Icon name="chevron" />
         </button> },
-        { label: t("ID обработки"), cell: (row) => row.attempt_id },
-        { label: t("Статус"), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
-        { label: t("Прочитано"), numeric: true, cell: (row) => row.rows_read },
-        { label: t("Принято"), numeric: true, cell: (row) => row.accepted },
-        { label: t("Отклонено"), numeric: true, cell: (row) => <RejectedCount value={row.rejected} /> },
+        { label: t("ID обработки"), sort: (row) => row.attempt_id, cell: (row) => row.attempt_id },
+        { label: t("Статус"), sort: (row) => statusLabel(row.state, t), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
+        { label: t("Прочитано"), numeric: true, sort: (row) => row.rows_read, cell: (row) => row.rows_read },
+        { label: t("Принято"), numeric: true, sort: (row) => row.accepted, cell: (row) => row.accepted },
+        { label: t("Отклонено"), numeric: true, sort: (row) => row.rejected, cell: (row) => <RejectedCount value={row.rejected} /> },
       ]} />;
     case "calls":
-      return <Table label={label} rows={rows as CallRow[]} rowKey={(row) => String(row.file_id) + ":" + row.line_number}
+      return <Table key={view} label={label} rows={rows as CallRow[]} rowKey={(row) => String(row.file_id) + ":" + row.line_number}
         columns={[...callColumns(t, locale), { label: t("Файл"), cell: (row) => row.file_id ? (
           <button type="button" className="text-button" onClick={(event) => {
             if (row.file_id) onSelect(row.file_id, event.currentTarget);
           }}>{t("Отчет по файлу")}</button>
         ) : "—" }]} />;
     case "mart":
-      return <Table label={label} rows={rows as MartRow[]} rowKey={(row) => row.id} columns={[
-        ...callColumns(t, locale), { label: t("Статус"), cell: (row) => <Status value={row.status} /> },
+      return <Table key={view} label={label} rows={rows as MartRow[]} rowKey={(row) => row.id} columns={[
+        ...callColumns(t, locale), { label: t("Статус"), sort: (row) => statusLabel(row.status, t), cell: (row) => <Status value={row.status} /> },
         { label: t("Файл"), cell: (row) => <button type="button" className="text-button"
           onClick={(event) => onSelect(row.source_file, event.currentTarget)}>{t("Отчет по файлу")}</button> },
       ]} />;
     case "history":
-      return <Table label={label} rows={rows as HistoryRow[]} rowKey={(row) => row.id} columns={[
-        { label: t("Вызов"), cell: (row) => <code>{row.call_id}</code> },
-        { label: t("Дата звонка"), cell: (row) => formatTime(row.start_time, locale) },
-        { label: t("Дата изменения"), cell: (row) => formatTime(row.edited ?? row.created, locale) },
+      return <Table key={view} label={label} rows={rows as HistoryRow[]} rowKey={(row) => row.id} columns={[
+        { label: t("Вызов"), sort: (row) => row.call_id, cell: (row) => <code>{row.call_id}</code> },
+        { label: t("Дата звонка"), sort: (row) => Date.parse(row.start_time), cell: (row) => formatTime(row.start_time, locale) },
+        { label: t("Дата изменения"), sort: (row) => Date.parse(row.edited ?? row.created), cell: (row) => formatTime(row.edited ?? row.created, locale) },
         { label: t("Корректировка"), cell: (row) => <ChargeComparison label={t("Показать изменения")}
           before={row.previous_values} after={row.new_values} /> },
         { label: t("Файл"), cell: (row) => <button type="button" className="text-button"

@@ -274,9 +274,9 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
     </Notice>
     <Table label={t("Вход в админ-панель")} rows={frontend} rowKey={(row) => row.login}
       empty={t("Данные для входа недоступны.")} columns={[
-        { label: t("Роль"), cell: (row) => t(row.description) },
-        { label: t("Логин"), cell: (row) => <code>{row.login}</code> },
-        { label: "E-mail", cell: (row) => row.email ?? "—" },
+        { label: t("Роль"), sort: (row) => t(row.description), cell: (row) => t(row.description) },
+        { label: t("Логин"), sort: (row) => row.login, cell: (row) => <code>{row.login}</code> },
+        { label: "E-mail", sort: (row) => row.email || undefined, cell: (row) => row.email ?? "—" },
         { label: t("Действие"), cell: (row) => <button type="button" className="text-button"
           onClick={() => onChoose(row)}>{t("Войти")}</button> },
       ]} />

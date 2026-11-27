@@ -316,6 +316,22 @@ try {
   const listHeadings = await partnerList.getByRole("columnheader").allTextContents();
   const shareIndex = listHeadings.indexOf("ID последней обработки") + 1;
   assert.equal(listHeadings[shareIndex], "Прочитано/Принято");
+  const fileHeader = partnerList.getByRole("columnheader", { name: "Файл", exact: true });
+  const listedNames = async () => (await partnerList.locator("tbody .file-link").allTextContents())
+    .map((name) => name.replace(/›\s*$/, "").trim());
+  const initialNames = await listedNames();
+  const nameCollator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
+  const fileSort = fileHeader.getByRole("button");
+  assert.equal(await fileSort.getAttribute("aria-label"), "Сортировать «Файл» по убыванию");
+  await fileSort.click();
+  assert.equal(await fileHeader.getAttribute("aria-sort"), "descending");
+  assert.deepEqual(await listedNames(), initialNames.toSorted((a, b) => nameCollator.compare(b, a)));
+  await fileSort.press("Enter");
+  assert.equal(await fileHeader.getAttribute("aria-sort"), "ascending");
+  assert.deepEqual(await listedNames(), initialNames.toSorted(nameCollator.compare));
+  await fileSort.click();
+  assert.equal(await fileHeader.getAttribute("aria-sort"), null);
+  assert.deepEqual(await listedNames(), initialNames);
   const listShare = (name) => partnerList.getByRole("row")
     .filter({ has: partnerObserver.getByRole("button", { name, exact: true }) }).getByRole("cell").nth(shareIndex);
   const firstListedFile = partnerList.locator("tbody tr").first().getByRole("button");
@@ -1076,8 +1092,9 @@ try {
   await uploadedFile.click();
   await waitForDetailHeading(page, report.getByRole("heading", { name: filename, exact: true }));
   assert.equal(await uploadedRow.evaluate((row) => getComputedStyle(row).backgroundColor), selectionBackground);
-  await report.getByRole("table", { name: "Попытки обработки" })
-    .getByRole("columnheader", { name: "ID обработки", exact: true }).waitFor();
+  const attemptTable = report.getByRole("table", { name: "Попытки обработки" });
+  await attemptTable.getByRole("columnheader", { name: "ID обработки", exact: true }).waitFor();
+  assert.match(await attemptTable.locator("tbody tr").first().getByRole("button").innerText(), /^\d+$/);
   await report.getByRole("heading", { name: "Качество данных" }).waitFor();
   assert.deepEqual(await report.locator(".detail-meta .file-status .status").allTextContents(), ["Обработан", "Ошибки записей"]);
   await report.getByRole("table", { name: "Принятые записи" }).getByText(firstCall, { exact: true }).waitFor();
@@ -1295,7 +1312,8 @@ try {
   }
   await checkFromAlignment("Europe/Minsk · Both dates are included.");
   await page.getByRole("button", { name: "Airflow run reports", exact: true }).click();
-  await page.getByRole("table", { name: "Airflow run history", exact: true }).waitFor();
+  const englishRunHistory = page.getByRole("table", { name: "Airflow run history", exact: true });
+  await englishRunHistory.getByRole("button", { name: "Sort Duration descending", exact: true }).waitFor();
   await checkFromAlignment("Europe/Minsk · Filter by run start time. Both dates are included.");
   await page.getByRole("button", { name: "Set Airflow processing time", exact: true }).click();
   const englishSchedule = page.getByRole("dialog", { name: "Set Airflow processing time", exact: true });

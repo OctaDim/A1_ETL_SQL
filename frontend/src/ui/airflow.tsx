@@ -1,7 +1,7 @@
 import { Fragment, useState, type FormEvent, type Ref } from "react";
 import { apiDateRange, formatTime, TIME_ZONE, type DateRange } from "./calendar";
 import { postJson, requestJson } from "./client";
-import { AttentionValue, ErrorNotice, Icon, Modal, Notice, Pager, Status, Table, statusAttention, type AttentionTone } from "./components";
+import { AttentionValue, ErrorNotice, Icon, Modal, Notice, Pager, Status, Table, statusAttention, statusLabel, type AttentionTone } from "./components";
 import { DateFilter } from "./date-picker";
 import { PAGE_SIZE } from "./file-detail";
 import { useEndpoint } from "./query";
@@ -54,6 +54,10 @@ function RunMode({ type }: { type: Run["runType"] }) {
     </svg>
     <span className="sr-only">{title}</span>
   </span>;
+}
+
+function runTypeLabel(type: Run["runType"], t: Translate) {
+  return type === "manual" ? t("Ручной") : type === "scheduled" ? t("По расписанию") : type;
 }
 
 export function AirflowPanel({ active, read, trigger }: {
@@ -134,17 +138,17 @@ export function AirflowPanel({ active, read, trigger }: {
             rowClassName={() => "airflow-run-row"}
             selectedKey={selected ?? undefined} empty={range ? t("За выбранный период запусков нет.") : t("Запусков пока нет.")}
             columns={[
-              { label: t("ID запуска"), cell: (row) => (
+              { label: t("ID запуска"), sort: (row) => row.id, cell: (row) => (
                 <button type="button" className="text-button id" aria-pressed={selected === row.id}
                   onClick={(event) => setSelection(row.id, event.currentTarget)}>
                   <code>{row.id}</code><Icon name="chevron" />
                 </button>
               ) },
-              { label: t("Статус"), cell: (row) => <Status value={row.state} /> },
-              { label: t("Начало"), cell: (row) => formatTime(row.startDate, locale) },
-              { label: t("Длительность"), cell: (row) => durationLabel(runDuration(row), t) },
-              { label: t("Режим"), cell: (row) => <RunMode type={row.runType} /> },
-              { label: t("Тип"), cell: (row) => row.runType === "manual" ? t("Ручной") : row.runType === "scheduled" ? t("По расписанию") : row.runType },
+              { label: t("Статус"), sort: (row) => statusLabel(row.state, t), cell: (row) => <Status value={row.state} /> },
+              { label: t("Начало"), sort: (row) => Date.parse(row.startDate ?? ""), cell: (row) => formatTime(row.startDate, locale) },
+              { label: t("Длительность"), sort: runDuration, cell: (row) => durationLabel(runDuration(row), t) },
+              { label: t("Режим"), sort: (row) => runTypeLabel(row.runType, t), cell: (row) => <RunMode type={row.runType} /> },
+              { label: t("Тип"), sort: (row) => runTypeLabel(row.runType, t), cell: (row) => runTypeLabel(row.runType, t) },
             ]} />
           <Pager size={PAGE_SIZE} offset={offset} count={history.value.runs.length} onChange={(next) => {
             setOffset(next); setSelection(undefined);
@@ -262,14 +266,14 @@ function RunDetail({ id, read, created, onClose, headingRef }: {
       {tasks.value && <Table label={t("Шаги DAG")} rows={tasks.value.tasks} rowKey={(row) => row.id}
         empty={t("Airflow ещё не создал шаги для запуска.")}
         columns={[
-          { label: t("Шаг"), cell: (row) => <button type="button" className="text-button"
+          { label: t("Шаг"), sort: (row) => row.id, cell: (row) => <button type="button" className="text-button"
             aria-pressed={task?.id === row.id} onClick={() => setTask(row)}>{row.id}<Icon name="chevron" /></button> },
-          { label: t("Статус"), cell: (row) => <Status value={row.state} /> },
-          { label: t("Попытка"), numeric: true, cell: (row) => (
+          { label: t("Статус"), sort: (row) => row.state && statusLabel(row.state, t), cell: (row) => <Status value={row.state} /> },
+          { label: t("Попытка"), numeric: true, sort: (row) => row.tryNumber || undefined, cell: (row) => (
             <AttentionValue tone={row.tryNumber ? statusAttention(row.state) : undefined}>{row.tryNumber || "—"}</AttentionValue>
           ) },
-          { label: t("Начало"), cell: (row) => formatTime(row.startDate, locale) },
-          { label: t("Длительность"), cell: (row) => durationLabel(row.duration, t) },
+          { label: t("Начало"), sort: (row) => Date.parse(row.startDate ?? ""), cell: (row) => formatTime(row.startDate, locale) },
+          { label: t("Длительность"), sort: (row) => row.duration, cell: (row) => durationLabel(row.duration, t) },
         ]} />}
       {task && <TaskDetail key={task.id} runId={id} task={task} />}
     </>}
@@ -297,10 +301,10 @@ function TaskDetail({ runId, task }: { runId: string; task: Task }) {
     {tries.value && <Table label={t("Попытки шага {task}", { task: task.id })} rows={tries.value.tries} rowKey={(row) => row.tryNumber}
       empty={t("Airflow ещё не записал попытки.")}
       columns={[
-        { label: t("Попытка"), cell: (row) => <AttentionValue tone={statusAttention(row.state)}>{row.tryNumber}</AttentionValue> },
-        { label: t("Статус"), cell: (row) => <Status value={row.state} /> },
-        { label: t("Начало"), cell: (row) => formatTime(row.startDate, locale) },
-        { label: t("Длительность"), cell: (row) => durationLabel(row.duration, t) },
+        { label: t("Попытка"), sort: (row) => row.tryNumber, cell: (row) => <AttentionValue tone={statusAttention(row.state)}>{row.tryNumber}</AttentionValue> },
+        { label: t("Статус"), sort: (row) => row.state && statusLabel(row.state, t), cell: (row) => <Status value={row.state} /> },
+        { label: t("Начало"), sort: (row) => Date.parse(row.startDate ?? ""), cell: (row) => formatTime(row.startDate, locale) },
+        { label: t("Длительность"), sort: (row) => row.duration, cell: (row) => durationLabel(row.duration, t) },
         { label: t("Журнал"), cell: (row) => (
           <button type="button" className="text-button" disabled={!row.tryNumber}
             aria-pressed={number === row.tryNumber} onClick={() => setNumber(row.tryNumber)}>{t("Открыть журнал")}</button>
