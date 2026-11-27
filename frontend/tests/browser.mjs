@@ -48,10 +48,13 @@ async function checkCompactFileTable(page, scrollPort) {
       scrollsVertically: element.scrollHeight > element.clientHeight,
       widths: headings.map((heading) => heading.getBoundingClientRect().width),
       idLines: label.getClientRects().length,
+      leftHeaders: headings.every((heading) => getComputedStyle(heading).textAlign === "start"),
+      rightValues: [...element.querySelectorAll("tbody tr:first-child td:nth-last-child(-n+3)")]
+        .every((cell) => getComputedStyle(cell).textAlign === "end"),
     };
   });
   assert.ok(desktop.fits && desktop.scrollsVertically && desktop.widths.every((width) => width < 120)
-    && desktop.idLines >= 2 && desktop.idLines <= 3, JSON.stringify(desktop));
+    && desktop.idLines >= 2 && desktop.idLines <= 3 && desktop.leftHeaders && desktop.rightValues, JSON.stringify(desktop));
   await page.setViewportSize({ width: 430, height: original.height });
   assert.ok(await scrollPort.evaluate((element) => {
     element.scrollLeft = element.scrollWidth;

@@ -455,7 +455,7 @@ td .file-link { min-inline-size: 10rem; }
 .partner-file-list .file-link { overflow-wrap: anywhere; }
 .partner-file-list td > time { white-space: nowrap; }
 .partner-file-list :is(th, td):nth-last-child(-n+3) { padding-inline: .4rem; }
-.partner-file-list th:nth-last-child(-n+3) { inline-size: 1%; white-space: normal; }
+.partner-file-list th:nth-last-child(-n+3) { inline-size: 1%; white-space: normal; text-align: start; }
 .partner-file-list th:nth-last-child(-n+3) .table-heading { inline-size: 6.6rem; gap: .2rem; overflow-wrap: anywhere; }
 .partner-file-list th:last-child .table-heading { inline-size: 5.4rem; }
 .partner-file-list th:nth-last-child(-n+3) .table-sort-button { flex: none; }
