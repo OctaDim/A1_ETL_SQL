@@ -8,6 +8,14 @@ from scripts.local_stack import __main__ as stack
 from scripts.local_stack.config import save_json
 
 
+def test_demo_defaults_to_the_documented_frontend_url(tmp_path):
+    options = Namespace(demo=True, oracle_port=None, api_port=None, airflow_port=None, frontend_port=None)
+
+    ports = stack.values_for_ports(tmp_path / "ports.json", options, {})
+
+    assert stack.local_url(ports["frontend"]) + "/" == "http://127.0.0.1:3000/"
+
+
 def test_demo_reserves_a_persisted_frontend_port(tmp_path):
     ports_file = tmp_path / "ports.json"
     options = Namespace(demo=True, oracle_port=None, api_port=None, airflow_port=None, frontend_port=3003)
