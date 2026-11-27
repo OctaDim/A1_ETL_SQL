@@ -216,19 +216,23 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
             index = int(row["filename"].rsplit("-", 1)[1].split(".")[0])
             validation = validate_calls(stream, partner=True)
             reports[row["partner_id"]][index] = validation.quality()
-        if index in (1, 9):
-            summary = validation.summary()
-            assert len(summary) == (50 if index == 1 else 150)
+        summary = validation.summary()
+        if index in (7, 15):
+            assert summary == []
+        else:
+            assert len(summary) == (150 if index == 9 else 50)
             assert len({call.call_id for call in validation.accepted}) == len(validation.accepted)
             assert all(call.status == "completed" for call in validation.accepted)
             assert any(item["successful_calls"] == 2 and item["cost"] == Decimal("3.75") for item in summary)
+            if index not in (1, 9):
+                assert validation.quality()["rejected"] > 0
         assert row["upload_complete"] == 1
     quality = [report for files in reports.values() for report in files.values()]
     assert sum(report["rejected"] == 0 and report["file_error"] is None for report in quality) == 4
     for files in reports.values():
         assert files[1] == {"rows": 55, "accepted": 55, "rejected": 0, "reasons": {}, "file_error": None}
         assert files[9] == {"rows": 165, "accepted": 165, "rejected": 0, "reasons": {}, "file_error": None}
-        assert files[2]["accepted"] == 1
+        assert files[2]["accepted"] == 56
         assert files[2]["reasons"] == {"missing_duration_sec": 1, "missing_cost": 1}
         assert files[3]["reasons"] == {"negative_duration_sec": 1, "negative_cost": 1}
         assert files[4]["reasons"] == {"duplicate_call_id": 1}
@@ -238,7 +242,7 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
             "missing_call_id", "missing_subscriber_id", "invalid_call_id", "invalid_subscriber_id",
         }
         assert files[7]["file_error"] == "invalid_header"
-        assert files[8]["file_error"] == "truncated_row" and files[8]["accepted"] == 1
+        assert files[8]["file_error"] == "truncated_row" and files[8]["accepted"] == 56
         assert set(files[8]["reasons"]) == {"invalid_csv_syntax", "invalid_utf8", "truncated_row"}
 
 

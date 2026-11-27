@@ -21,35 +21,44 @@ def fixture_scenario(index):
 
 
 def fixture_stem(login, index):
-    kind = "-multi" if fixture_scenario(index) == 0 else ""
+    scenario = fixture_scenario(index)
+    if scenario == 0:
+        kind = "-multi"
+    elif scenario == 6:
+        kind = ""
+    else:
+        kind = "-mixed"
     return f"demo-{login}{kind}-{index:02}"
 
 
 def csv_fixture(login, index, received):
     date = received.replace(tzinfo=UTC).astimezone(MINSK).date()
     call = fixture_stem(login, index)
-    subscriber = f"demo-{login}-subscriber-{(index - 1) % 3 + 1}"
+    scenario = fixture_scenario(index)
+    subscriber = f"demo-{login}-subscriber-001"
+    if scenario == 6:
+        subscriber = f"demo-{login}-subscriber-{(index - 1) % 3 + 1}"
     start = f"{date}T09:00:00"
 
     def row(suffix, duration, cost, *, subscriber_id=subscriber, start_time=start, status="completed"):
         return f"{call}-{suffix},{subscriber_id},{start_time},{duration},{cost},{status}\n"
 
     header = ",".join(COLUMNS) + "\n"
-    scenario = fixture_scenario(index)
-    if scenario == 0:
-        subscriber_count = 50 if (index - 1) % 16 == 0 else 150
-        rows = [header]
-        for number in range(1, subscriber_count + 1):
-            subscriber_id = f"demo-{login}-subscriber-{number:03}"
-            rows.append(row(f"{number}-1", 30 + number % 60, "1.25", subscriber_id=subscriber_id))
-            if number % 10 == 0:
-                rows.append(row(f"{number}-2", 60 + index, "2.50",
-                                subscriber_id=subscriber_id, start_time=f"{date}T10:00:00"))
-        return "".join(rows).encode("ascii")
-
     valid = row(1, 30 + index, "1.25")
     if scenario == 6:
         return (header.replace("duration_sec", "duration_seconds") + valid).encode("ascii")
+
+    subscriber_count = 150 if scenario == 0 and (index - 1) % 16 else 50
+    rows = [header]
+    for number in range(1, subscriber_count + 1):
+        subscriber_id = f"demo-{login}-subscriber-{number:03}"
+        rows.append(row(f"{number}-1", 30 + number % 60, "1.25", subscriber_id=subscriber_id))
+        if number % 10 == 0:
+            rows.append(row(f"{number}-2", 60 + index, "2.50",
+                            subscriber_id=subscriber_id, start_time=f"{date}T10:00:00"))
+    if scenario == 0:
+        return "".join(rows).encode("ascii")
+
     examples = {
         1: row(2, "", ""),
         2: row(2, -20, "-1.00"),
@@ -63,7 +72,8 @@ def csv_fixture(login, index, received):
             + f"{call}-3,{subscriber}\udcff,{start},30,1.25,completed\n"
             + f'{call}-4,{subscriber},"{date}T10:00:00'),
     }
-    return (header + valid + examples[scenario]).encode("utf-8", errors="surrogateescape")
+    rows.extend((valid, examples[scenario]))
+    return "".join(rows).encode("utf-8", errors="surrogateescape")
 
 
 def demo_receipt(inbox, login, index):

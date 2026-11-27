@@ -150,8 +150,9 @@ try {
   }
 
   async function registeredDemoFiles(login, count) {
+    const variants = ["-multi", "-mixed", "-mixed", "-mixed", "-mixed", "-mixed", "", "-mixed"];
     const remaining = new Set(Array.from({ length: count }, (_, i) =>
-      `demo-${login}${i % 8 === 0 ? "-multi" : ""}-${String(i + 1).padStart(2, "0")}.csv`));
+      `demo-${login}${variants[i % variants.length]}-${String(i + 1).padStart(2, "0")}.csv`));
     const matching = new Map();
     for (let offset = 0; remaining.size > 0;) {
       const batch = await files({ offset: String(offset) });
@@ -589,20 +590,30 @@ try {
   assert.equal(state, "success");
   assert.equal((await page.request.get(runPath + "/tasks")).status(), 200);
 
-  stage = "сводки по 50 и 150 абонентам в автоматически созданных CSV";
+  stage = "сводки по абонентам и ошибки в автоматически созданных CSV";
   await login("specialist-a1");
   for (const [partnerId, login, demoFiles] of [
     ["local-demo", "partner-111", demoFilesA], ["local-demo-b", "partner-333", demoFilesB],
   ]) {
-    for (const [index, count] of [["01", 50], ["09", 150]]) {
-      const fileId = demoFiles.get(`demo-${login}-multi-${index}.csv`);
+    for (const [variant, count, rejection] of [
+      ["multi-01", 50], ["multi-09", 150], ["mixed-02", 50, "missing_duration_sec"],
+      ["mixed-03", 50, "negative_cost"], ["mixed-04", 50, "duplicate_call_id"],
+      ["mixed-05", 50, "conflicting_call_id"], ["mixed-06", 50, "invalid_status"],
+      ["mixed-08", 50, "truncated_row"],
+    ]) {
+      const fileId = demoFiles.get(`demo-${login}-${variant}.csv`);
       const response = await page.request.post(bff + "app/partner-file-report", {
         headers, data: { params: { file_id: fileId, limit: "200" }, partnerId },
       });
       assert.equal(response.status(), 200);
       const { data: summary } = await response.json();
-      assert.equal(summary.rejected, 0);
-      assert.equal(summary.accepted, count + count / 10);
+      if (rejection) {
+        assert.ok(summary.rejected > 0);
+        assert.ok(summary.reasons[rejection] > 0);
+      } else {
+        assert.equal(summary.rejected, 0);
+        assert.equal(summary.accepted, count + count / 10);
+      }
       assert.equal(summary.subscriber_summary.length, count);
       assert.ok(summary.subscriber_summary.some((row) => row.successful_calls === 2 && Number(row.cost) === 3.75));
     }
