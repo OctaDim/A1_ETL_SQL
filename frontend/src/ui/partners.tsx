@@ -1,61 +1,13 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { apiDateRange, defaultReportDateRange, formatTime } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
-import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
-import { AttentionValue, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { can, partnerLabel, type Params, type PartnerChoices, type User } from "./client";
+import { ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { DateFilter } from "./date-picker";
 import { callColumns, FileDetail, FileStatus, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
+import { UploadForm } from "./partner-upload-form";
 import { useEndpoint, useOperation } from "./query";
 import { useDetailSelection } from "./use-detail-selection";
-
-type UploadReceipt = { file_id: string; state: string; upload_complete?: boolean };
-
-function UploadForm({ onReceived, partnerId, uploadPartners, choosePartner, demo }: {
-  onReceived: (receipt: AppResult<UploadReceipt>, filename: string) => void;
-  partnerId?: string;
-  uploadPartners?: string[];
-  choosePartner?: (partnerId: string) => void;
-  demo: boolean;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<Error>();
-
-  async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const file = new FormData(form).get("file");
-    if (!(file instanceof File) || !file.name) return;
-    setError(undefined);
-    setBusy(true);
-    try {
-      const result = await execute<UploadReceipt>("partner-upload", { file, partnerId });
-      onReceived(result, file.name);
-      const fileInput = form.elements.namedItem("file");
-      if (fileInput instanceof HTMLInputElement) fileInput.value = "";
-    } catch (error) {
-      setError(error instanceof Error ? error : new Error("Загрузить файл не удалось."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <section className="surface upload-panel">
-    <div className="surface-head"><h2>Новая загрузка</h2></div>
-    <form className="upload-form" onSubmit={(event) => void upload(event)}>
-      {choosePartner && <label>Партнёр для загрузки<select value={partnerId ?? ""} required disabled={busy}
-        onChange={(event) => choosePartner(event.target.value)}>
-        <option value="">Выберите партнёра</option>
-        {uploadPartners?.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
-      </select></label>}
-      <label>Файл для ETL<input type="file" name="file" required /></label>
-      <button className="button primary" type="submit" disabled={busy || Boolean(choosePartner && !partnerId)}>
-        <Icon name="upload" />{busy ? "Отправляем…" : "Загрузить файл"}
-      </button>
-    </form>
-    <p className="hint">ETL проверит формат и содержимое после приёма файла.</p>
-    <ErrorNotice error={error} />
-  </section>;
-}
 
 type SelectFile = (id: string, opener: HTMLButtonElement) => void;
 
@@ -73,45 +25,36 @@ function fileColumns(onSelect: SelectFile, selected?: string | null): Column<Fil
   ];
 }
 
-export function Partners({ user, demo }: { user: User; demo: boolean }) {
+export function Partners({ user, demo, active }: { user: User; demo: boolean; active: boolean }) {
   const [range, setRange] = useState(defaultReportDateRange);
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   const { selection: selected, setSelection, headingRef, close } = useDetailSelection();
-  const [receipt, setReceipt] = useState<{ result: AppResult<UploadReceipt>; filename: string }>();
+  const [queuedFile, setQueuedFile] = useState<string>();
   const [chosen, setChosen] = useState("");
   const uploadAll = can(user, "partner.upload_all");
-  const partners = useEndpoint<PartnerChoices>("partners", { enabled: uploadAll });
+  const partners = useEndpoint<PartnerChoices>("partners", { enabled: active && uploadAll });
   const partnerId = uploadAll ? chosen || undefined : undefined;
   const mayRead = can(user, "partner.read") || Boolean(partnerId && can(user, "reports.read_all"));
   const files = useOperation<FileRow[]>("partner-files", {
     ...apiDateRange(range), limit: String(PAGE_SIZE), offset: String(offset),
-  }, { partnerId, revision, enabled: mayRead, keepDataOnRefresh: true });
+  }, { partnerId, revision, enabled: active && mayRead, keepDataOnRefresh: true });
 
   return <div className="workspace-grid">
     <ErrorNotice error={partners.error} />
-    {(can(user, "partner.upload") || uploadAll) && <UploadForm partnerId={partnerId} demo={demo}
+    {(can(user, "partner.upload") || uploadAll) && <UploadForm key={partnerId ?? ""} partnerId={partnerId} demo={demo}
       uploadPartners={partners.value?.uploadPartners} choosePartner={uploadAll ? (id) => {
         setChosen(id);
         setOffset(0);
         setSelection(undefined);
-        setReceipt(undefined);
-      } : undefined} onReceived={(result, filename) => {
-      setReceipt({ result, filename });
-      setOffset(0);
-      setRevision((current) => current + 1);
-    }} />}
-    {receipt && <Notice tone={receipt.result.data.upload_complete === false ? "warning" : "success"}>
-      <div><strong>{receipt.result.data.upload_complete === false ? "Принята часть файла" : "Файл принят"}</strong> <span>{receipt.filename}</span><br />
-        ID <code>{receipt.result.data.file_id}</code></div>
-      <Status value={receipt.result.data.state} />
-      <AttentionValue tone={receipt.result.data.upload_complete === false ? "warning" : undefined}>
-        HTTP {receipt.result.status}
-      </AttentionValue>
-      <Timing milliseconds={receipt.result.db_elapsed_ms} />
-      {mayRead && <button className="button small secondary" type="button"
-        onClick={(event) => setSelection(receipt.result.data.file_id, event.currentTarget)}>Отчет по файлу</button>}
-    </Notice>}
+        setQueuedFile(undefined);
+      } : undefined} onReceived={() => {
+        setOffset(0);
+        setRevision((current) => current + 1);
+      }} onOpenReport={mayRead ? (receipt, opener) => {
+        setQueuedFile(receipt.state === "queued" ? receipt.file_id : undefined);
+        setSelection(receipt.file_id, opener);
+      } : undefined} />}
     {mayRead && <section className="surface">
       <div className="surface-head">
         <div><h2>Загрузки партнёра</h2><code className="context-code">{partnerLabel(user.partnerId ?? partnerId, demo)}</code></div>
@@ -130,8 +73,8 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
         <Pager size={PAGE_SIZE} offset={offset} count={files.value.data.length} onChange={setOffset} />
       </>}
     </section>}
-    {mayRead && selected && <FileDetail key={selected} id={selected} partnerId={partnerId} headingRef={headingRef} onClose={close}
-      received={selected === receipt?.result.data.file_id && receipt.result.data.state === "queued"} />}
+    {active && mayRead && selected && <FileDetail key={selected} id={selected} partnerId={partnerId} headingRef={headingRef}
+      onClose={close} received={selected === queuedFile} />}
   </div>;
 }
 

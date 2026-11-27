@@ -98,18 +98,20 @@ export function Workspace() {
       <ErrorNotice error={session.error} onRetry={() => setRevision((value) => value + 1)} />
       <ErrorNotice error={logoutError} />
       {session.loading && <Notice>Проверяем сессию…</Notice>}
-      {active && <section id={"panel-" + active} role="tabpanel" aria-labelledby={"tab-" + active} tabIndex={0}
-        className="tab-panel">
-        {active !== "etl" && <div className="page-title"><h1>{sections[active].title}</h1><p>{sections[active].description}</p></div>}
-        {active === "partners" && user && <Partners key={user.login} user={user} demo={isDemo} />}
-        {active === "etl" && user && <EtlWorkspace key={user.login} reports={reportPermission}
-          readAirflow={readAirflow} triggerAirflow={triggerAirflow} demo={isDemo} />}
-        {active === "catalog" && user && <Catalog key={user.login} user={user} demo={isDemo} onLogin={() => openLogin()} />}
-        {active === "demo" && showDemoLogin && <DemoCredentials onChoose={openLogin} />}
-      </section>}
-      {tabs.filter(({ id }) => id !== active).map(({ id }) => (
-        <section key={id} id={"panel-" + id} role="tabpanel" aria-labelledby={"tab-" + id} hidden />
-      ))}
+      {tabs.map(({ id }) => {
+        const visible = id === active;
+        return <section key={id} id={"panel-" + id} role="tabpanel" aria-labelledby={"tab-" + id} tabIndex={0}
+          className="tab-panel" hidden={!visible}>
+          {visible && id !== "etl" && <div className="page-title">
+            <h1>{sections[id].title}</h1><p>{sections[id].description}</p>
+          </div>}
+          {id === "partners" && user && <Partners key={user.login} user={user} demo={isDemo} active={visible} />}
+          {visible && id === "etl" && user && <EtlWorkspace key={user.login} reports={reportPermission}
+            readAirflow={readAirflow} triggerAirflow={triggerAirflow} demo={isDemo} />}
+          {visible && id === "catalog" && user && <Catalog key={user.login} user={user} demo={isDemo} onLogin={() => openLogin()} />}
+          {visible && id === "demo" && showDemoLogin && <DemoCredentials onChoose={openLogin} />}
+        </section>;
+      })}
     </main>
     <Modal open={loginOpen} title="Вход в A1 ETL SQL" onClose={() => setLoginOpen(false)}>
       <LoginForm key={prefill?.login ?? "login"} prefill={prefill} demo={showDemoLogin}

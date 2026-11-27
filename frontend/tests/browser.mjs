@@ -189,7 +189,7 @@ try {
     await apiTab.click();
     await page.getByRole("heading", { name: "Сводка по CSV" }).waitFor();
     assert.match(await page.locator(".operation-item").first().innerText(), /Сводка по CSV/);
-    assert.equal(await page.locator('input[type="file"][name="file"]').evaluate((input) => input.labels[0].textContent), "file");
+    assert.equal(await page.locator('#panel-catalog input[type="file"][name="file"]').evaluate((input) => input.labels[0].textContent), "file");
     assert.equal(await page.getByText("Загрузить файл партнёра", { exact: true }).count(), Number(upload));
     for (const title of forbidden) assert.equal(await page.getByText(title, { exact: true }).count(), 0);
     const tabStyles = await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => {
@@ -242,7 +242,7 @@ try {
       "Количество таблиц по префиксам"] });
   stage = "выделение ошибок CSV в ответе API";
   await page.locator(".operation-list").getByText("Сводка по CSV", { exact: true }).click();
-  await page.locator('input[type="file"][name="file"]').setInputFiles(file);
+  await page.locator('#panel-catalog input[type="file"][name="file"]').setInputFiles(file);
   await page.getByRole("button", { name: "Выполнить запрос" }).click();
   const csvBody = page.getByLabel("Тело ответа");
   await csvBody.waitFor();
@@ -251,7 +251,7 @@ try {
   assert.deepEqual(marked, ["1", '"negative_duration_sec"', "1"]);
   assert.equal(await csvBody.locator(".attention-warning").count(), 0);
   const cleanCsv = Buffer.from(csv.toString().split("\n").slice(0, 2).join("\n") + "\n");
-  await page.locator('input[type="file"][name="file"]').setInputFiles({ ...file, buffer: cleanCsv });
+  await page.locator('#panel-catalog input[type="file"][name="file"]').setInputFiles({ ...file, buffer: cleanCsv });
   await page.getByRole("button", { name: "Выполнить запрос" }).click();
   await page.waitForFunction(() => {
     const body = document.querySelector('[aria-label="Тело ответа"]');
@@ -268,18 +268,62 @@ try {
   assert.equal((await csvCheck()).status(), 200);
   await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
   await page.getByRole("heading", { name: "Партнёры", level: 1, exact: true }).waitFor();
-  await page.getByLabel("Файл для ETL").setInputFiles(file);
-  const intake = page.waitForResponse((response) =>
-    response.request().method() === "POST" && response.url().endsWith("/api/bff/app/partner-upload"));
-  await page.getByRole("button", { name: "Загрузить файл", exact: true }).click();
+  stage = "пакетная загрузка с порядком, отдельными результатами и ошибкой одного файла";
+  const blockedName = `rejected-${tag}.csv`;
+  const invalidName = `unknown-format-${tag}.txt`;
+  const uploadsPath = (url) => url.pathname === bff + "app/partner-upload";
+  const uploadName = (request) => decodeURIComponent(request.headers()["x-filename-utf8"] ?? "");
+  const receivedUpload = (name) => page.waitForResponse((response) =>
+    uploadsPath(new URL(response.url())) && uploadName(response.request()) === name);
+  const sentNames = [];
+  const { promise: uploadGate, resolve: releaseUpload } = Promise.withResolvers();
+  await page.route(uploadsPath, async (route, request) => {
+    const name = uploadName(request);
+    sentNames.push(name);
+    if (name === filename) await uploadGate;
+    if (name === blockedName) {
+      await route.fulfill({ status: 413, json: { error: "Превышен допустимый размер файла." } });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.getByLabel("Файлы для ETL", { exact: true }).setInputFiles([
+    file, { ...file, name: blockedName },
+    { name: invalidName, mimeType: "text/plain", buffer: Buffer.from(`invalid CSV format ${tag}`) },
+  ]);
+  const uploadResults = page.getByRole("table", { name: "Результаты загрузки" });
+  const uploadRow = (name) => uploadResults.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
+  const intake = receivedUpload(filename);
+  const invalidIntake = receivedUpload(invalidName);
+  try {
+    await page.getByRole("button", { name: "Загрузить файлы", exact: true }).click();
+    await uploadRow(invalidName).getByText("В очереди на отправку", { exact: true }).waitFor();
+    assert.equal(await uploadRow(invalidName).getByRole("progressbar").getAttribute("value"), "0");
+    await page.getByRole("tab", { name: "API", exact: true }).click();
+  } finally {
+    releaseUpload();
+  }
   const intakeResponse = await intake;
   assert.ok([201, 202].includes(intakeResponse.status()));
+  const invalidResponse = await invalidIntake;
+  assert.ok([201, 202].includes(invalidResponse.status()));
+  assert.deepEqual(sentNames, [filename, blockedName, invalidName]);
+  await page.unroute(uploadsPath);
+  await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
+  assert.match(await uploadRow(blockedName).getByRole("alert").innerText(), /413/);
+  assert.equal(await uploadRow(blockedName).getByRole("button", { name: "Отчет по файлу" }).count(), 0);
   const receipt = (await intakeResponse.json()).data;
   assert.match(receipt.file_id, /^[a-f0-9]{32}$/);
-  await page.getByRole("button", { name: "Отчет по файлу", exact: true }).click();
+  const invalidReceipt = (await invalidResponse.json()).data;
   const uploadedReport = page.getByRole("region", { name: "Отчёт по файлу" });
-  await uploadedReport.getByText(receipt.file_id, { exact: true }).waitFor();
-  await uploadedReport.getByRole("button", { name: "Закрыть", exact: true }).click();
+  for (const [name, id] of [[filename, receipt.file_id], [invalidName, invalidReceipt.file_id]]) {
+    const row = uploadRow(name);
+    await row.getByText("Файл принят", { exact: true }).waitFor();
+    assert.equal(await row.getByRole("progressbar").getAttribute("value"), "100");
+    await row.getByRole("button", { name: "Отчет по файлу", exact: true }).click();
+    await uploadedReport.getByText(id, { exact: true }).waitFor();
+    await uploadedReport.getByRole("button", { name: "Закрыть", exact: true }).click();
+  }
   const detail = (partnerId) => page.request.post(bff + "app/partner-file", {
     headers, data: { params: { file_id: receipt.file_id }, partnerId },
   });
@@ -412,13 +456,13 @@ try {
   assert.equal((await uploadTo()).status(), 422);
   assert.equal((await uploadTo("unknown-partner")).status(), 422);
   await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
-  const adminUpload = page.getByRole("button", { name: "Загрузить файл", exact: true });
+  const adminUpload = page.getByRole("button", { name: "Загрузить файлы", exact: true });
   assert.equal(await adminUpload.isDisabled(), true);
   const uploadPicker = page.getByLabel("Партнёр для загрузки");
   assert.equal(await uploadPicker.locator('option[value="local-demo"]').textContent(), "local-demo-a");
   await uploadPicker.selectOption({ label: "local-demo-b" });
   const adminFilename = `admin-demo-${tag}.csv`;
-  await page.getByLabel("Файл для ETL").setInputFiles({ ...file, name: adminFilename,
+  await page.getByLabel("Файлы для ETL", { exact: true }).setInputFiles({ ...file, name: adminFilename,
     buffer: Buffer.from(csv.toString().replaceAll(tag, "admin-" + tag)) });
   const acceptedByAdmin = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/api/bff/app/partner-upload"));
@@ -589,6 +633,11 @@ try {
   }
   assert.equal(state, "success");
   assert.equal((await page.request.get(runPath + "/tasks")).status(), 200);
+  const invalidUploadedReport = await page.request.post(bff + "app/partner-file-report", {
+    headers, data: { params: { file_id: invalidReceipt.file_id }, partnerId: "local-demo" },
+  });
+  assert.equal(invalidUploadedReport.status(), 200);
+  assert.equal((await invalidUploadedReport.json()).data.file_error, "invalid_header");
 
   stage = "сводки по абонентам, корректировки и ошибки в автоматически созданных CSV";
   await login("specialist-a1");

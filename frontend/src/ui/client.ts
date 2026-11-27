@@ -20,6 +20,7 @@ export function partnerLabel(id: string | undefined, demo: boolean) {
 
 export type AppEnvelope<T> = { data: T; db_elapsed_ms: number | null };
 export type AppResult<T> = AppEnvelope<T> & { status: number };
+export type UploadReceipt = { file_id: string; state: string; upload_complete?: boolean };
 export type Params = Record<string, string>;
 
 export class BrowserError extends Error {
@@ -43,6 +44,52 @@ export function postJson(body: object): RequestInit {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
+function uploadHeaders(file: File, partnerId?: string): Record<string, string> {
+  const filename = Array.from(file.name).slice(0, 255).join("").toWellFormed();
+  return {
+    "Content-Type": "application/octet-stream",
+    "X-Filename-UTF8": encodeURIComponent(filename),
+    ...(partnerId && { "X-A1-Upload-Partner": partnerId }),
+  };
+}
+
+function operationError(status: number, payload: unknown): BrowserError {
+  const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+    ? payload.error : "Операция не выполнена.";
+  return new BrowserError(status, message);
+}
+
+export function uploadPartnerFile(file: File, { partnerId, signal, onProgress }: {
+  partnerId?: string; signal: AbortSignal; onProgress: (loaded: number) => void;
+}): Promise<AppResult<UploadReceipt>> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/bff/app/partner-upload");
+    request.responseType = "json";
+    for (const [header, value] of Object.entries(uploadHeaders(file, partnerId))) request.setRequestHeader(header, value);
+
+    const abort = () => request.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    request.onloadend = () => signal.removeEventListener("abort", abort);
+    request.upload.onprogress = ({ loaded }) => onProgress(loaded);
+    request.upload.onload = () => onProgress(file.size);
+    request.onload = () => {
+      const payload = request.response;
+      if (request.status < 200 || request.status >= 300) {
+        reject(operationError(request.status, payload));
+      } else if (typeof payload?.data?.file_id !== "string") {
+        reject(new BrowserError(request.status, "Сервис не подтвердил приём файла."));
+      } else {
+        resolve({ ...payload, status: request.status });
+      }
+    };
+    request.onerror = () => reject(new Error("Связь прервалась при загрузке файла."));
+    request.onabort = () => reject(signal.reason);
+    request.send(file);
+  });
+}
+
 export async function execute<T>(
   operation: string,
   { params = {}, partnerId, file, signal, health = false }: {
@@ -51,12 +98,7 @@ export async function execute<T>(
 ): Promise<AppResult<T>> {
   let init: RequestInit;
   if (file && operation === "partner-upload") {
-    const filename = Array.from(file.name).slice(0, 255).join("").toWellFormed();
-    init = { method: "POST", body: file, headers: {
-      "Content-Type": "application/octet-stream",
-      "X-Filename-UTF8": encodeURIComponent(filename),
-      ...(partnerId && { "X-A1-Upload-Partner": partnerId }),
-    } };
+    init = { method: "POST", body: file, headers: uploadHeaders(file, partnerId) };
   } else if (file) {
     const body = new FormData();
     body.append("file", file);
@@ -70,8 +112,7 @@ export async function execute<T>(
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok && !(health && response.status === 503 && payload?.data?.ready === false)) {
-    const message = typeof payload?.error === "string" ? payload.error : "Операция не выполнена.";
-    throw new BrowserError(response.status, message);
+    throw operationError(response.status, payload);
   }
   return { ...(payload as AppEnvelope<T>), status: response.status };
 }

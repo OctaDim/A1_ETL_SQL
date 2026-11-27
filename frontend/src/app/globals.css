@@ -269,6 +269,11 @@ input::file-selector-button {
 }
 .toolbar, .upload-form { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; margin-block-end: .65rem; }
 .toolbar label { flex: 0 1 12rem; }
+.upload-results { margin-block-start: .8rem; }
+.upload-filename { overflow-wrap: anywhere; }
+.upload-progress { display: flex; align-items: center; gap: .45rem; font-variant-numeric: tabular-nums; }
+.upload-progress progress { width: 7rem; accent-color: var(--primary); }
+.upload-progress span { min-inline-size: 3ch; text-align: end; }
 .filter .date-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .4rem; }
 .date-field, .catalog-date-field { flex: 0 1 12rem; min-width: 0; }
 .catalog-date-field { display: grid; gap: .28rem; }
