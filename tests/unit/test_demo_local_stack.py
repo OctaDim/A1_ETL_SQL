@@ -79,7 +79,7 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
     }
     assert list(passwords) == ["administrator-a1", "specialist-a1", "partner-111", "partner-333"]
     assert [entry["description"] for entry in accounts["frontend"]] == [
-        "Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр 1 (Тестовый)", "Партнёр 2 (Тестовый)",
+        "Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр (Тестовый)", "Партнёр (Тестовый)",
     ]
     for user in frontend["users"]:
         algorithm, salt, expected = user["passwordHash"].split(":")
@@ -132,26 +132,30 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
         assert updated[filename] == original[filename]
 
 
-def test_demo_v5_migration_grants_links_only_to_admin_without_changing_credentials(demo_paths):
+@pytest.mark.parametrize("version", (5, 6))
+def test_demo_migration_updates_roles_without_changing_credentials(demo_paths, version):
     from scripts.local_stack import demo
     from scripts.local_stack.config import AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, ORACLE_FILE, read_json
 
     directory, _, _ = demo_paths
     current = demo.prepare_demo_credentials(*demo_paths)
     config = current[demo.FRONTEND_CONFIG]
-    old_users = [{**user, "permissions": [right for right in user["permissions"] if right != "services.admin_links"]}
-                 for user in config["users"]]
-    save_json(directory / demo.FRONTEND_CONFIG, {**config, "users": old_users})
-    old_labels = {
-        "administrator-a1": "Администратор А1", "specialist-a1": "Специалист А1",
-        "partner-111": "Тестовый партнёр 1", "partner-333": "Тестовый партнёр 2",
-    }
+    if version == 5:
+        old_users = [{**user, "permissions": [right for right in user["permissions"] if right != "services.admin_links"]}
+                     for user in config["users"]]
+        save_json(directory / demo.FRONTEND_CONFIG, {**config, "users": old_users})
+        old_labels = {
+            "administrator-a1": "Администратор А1", "specialist-a1": "Специалист А1",
+            "partner-111": "Тестовый партнёр 1", "partner-333": "Тестовый партнёр 2",
+        }
+    else:
+        old_labels = {"partner-111": "Партнёр 1 (Тестовый)", "partner-333": "Партнёр 2 (Тестовый)"}
     save_json(directory / demo.FRONTEND_ACCOUNTS, {
         group: [{**account, "description": old_labels.get(account["login"], account["description"])}
                 for account in accounts]
         for group, accounts in current[demo.FRONTEND_ACCOUNTS].items()
     })
-    save_json(directory / demo.DEMO_PROFILE, {"profile": "demo", "version": 5})
+    save_json(directory / demo.DEMO_PROFILE, {"profile": "demo", "version": version})
 
     updated = demo.prepare_demo_credentials(*demo_paths)
     assert read_json(directory / demo.DEMO_PROFILE) == demo.DEMO_MARKER

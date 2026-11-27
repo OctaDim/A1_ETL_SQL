@@ -45,7 +45,7 @@ try {
   const demoTable = page.getByRole("table", { name: "Вход в админ-панель" });
   assert.equal(await demoTable.getByRole("button", { name: "Войти" }).count(), 4);
   assert.deepEqual(await demoTable.locator("tbody tr td:first-child").allTextContents(),
-    ["Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр 1 (Тестовый)", "Партнёр 2 (Тестовый)"]);
+    ["Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр (Тестовый)", "Партнёр (Тестовый)"]);
   assert.deepEqual(await demoTable.getByRole("columnheader").allTextContents(), ["Роль", "Логин", "Действие"]);
   const demoText = await demoTable.innerText();
   assert.ok(Object.values(credentials).every((password) => !demoText.includes(password)));
