@@ -170,7 +170,7 @@ export function AirflowPanel({ active, read, trigger }: {
 function ProcessingActions({ onStart }: { onStart: () => void }) {
   const { t } = useI18n();
   const path = "airflow/schedule";
-  const title = t("Назначить время автоматической обработки");
+  const title = t("Назначить время обработки Airflow");
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [draft, setDraft] = useState<string>();

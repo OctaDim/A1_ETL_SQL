@@ -288,7 +288,7 @@
   "Airflow создаст запуск partner_charges в режиме resume.": "Airflow will start a partner_charges run in resume mode.",
   "Запускаем…": "Starting…",
   "Подтвердить запуск": "Confirm run",
-  "Назначить время автоматической обработки": "Schedule automatic processing",
+  "Назначить время обработки Airflow": "Set Airflow processing time",
   "Время обработки не сохранено.": "Could not save the processing time.",
   "Запустить обработку файлов сейчас": "Process files now",
   "Сохранено {time} ({zone}). Airflow применит время при обновлении DAG.": "Saved {time} ({zone}). Airflow will apply the schedule when the DAG refreshes.",

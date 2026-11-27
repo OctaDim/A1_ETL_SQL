@@ -809,7 +809,7 @@ try {
   const selectedTime = (await (await page.request.get(schedulePath)).json()).time;
   assert.match(selectedTime, /^\d{2}:\d{2}$/);
   assert.equal((await page.request.patch(schedulePath, { headers, data: { time: "25:00" } })).status(), 400);
-  const scheduleTitle = "Назначить время автоматической обработки";
+  const scheduleTitle = "Назначить время обработки Airflow";
   const scheduleButton = airflowPanel.getByRole("button", { name: scheduleTitle, exact: true });
   assert.equal(await scheduleButton.locator(".icon[aria-hidden='true']").innerText(), "◷");
   await scheduleButton.click();
@@ -1270,8 +1270,8 @@ try {
   await page.getByRole("button", { name: "Airflow run reports", exact: true }).click();
   await page.getByRole("table", { name: "Airflow run history", exact: true }).waitFor();
   await checkFromAlignment("Europe/Minsk · Filter by run start time. Both dates are included.");
-  await page.getByRole("button", { name: "Schedule automatic processing", exact: true }).click();
-  const englishSchedule = page.getByRole("dialog", { name: "Schedule automatic processing", exact: true });
+  await page.getByRole("button", { name: "Set Airflow processing time", exact: true }).click();
+  const englishSchedule = page.getByRole("dialog", { name: "Set Airflow processing time", exact: true });
   await englishSchedule.getByText("Processing runs daily in the Europe/Minsk time zone.", { exact: true }).waitFor();
   await englishSchedule.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
