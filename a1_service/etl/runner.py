@@ -4,19 +4,20 @@ import argparse
 import asyncio
 import hashlib
 import logging
-from dataclasses import astuple
+import resource
 from datetime import UTC, date, timedelta
 from itertools import batched
+from threading import Event
 from time import perf_counter_ns
 from uuid import uuid4
 
-import oracledb
-
-from a1_service.calls import MINSK, validate_calls
+from a1_service.calls import MINSK
 from a1_service.db import acquire, connection_pool, elapsed_ms, execute, query
 from a1_service.diagnostics import error_type, event
+from a1_service.etl.staging import stage_file
+from a1_service.limits import load_limits
 from a1_service.partner.registry import register
-from a1_service.partner.spool import ChecksumMismatch, upload_limit, uploads, utc_now
+from a1_service.partner.spool import uploads, utc_now
 from oracle.sql_files import sql
 
 DUPLICATE = """
@@ -42,21 +43,25 @@ NEW_ATTEMPT = """
     INSERT INTO etl_test.partner_etl_attempts (
         file_id, run_id, mode_name, state, rows_read, accepted, rejected, file_error, duplicate_of
     ) VALUES (
-        :file_id, :run_id, :mode_name, :state, :rows_read, :accepted, :rejected, :file_error, :duplicate_of
+        :file_id, :run_id, :mode_name, :state, 0, 0, 0, :file_error, :duplicate_of
     ) RETURNING id INTO :attempt
 """
-ACCEPT_ROW = """
-    INSERT INTO etl_test.partner_etl_accepted (
-        attempt_id, line_number, call_id, subscriber_id, start_time, duration_sec, cost, status
-    ) VALUES (:1, :2, :3, :4, :5, :6, :7, :8)
-"""
-REJECT_ROW = """
+COPY_REJECTIONS = """
     INSERT INTO etl_test.partner_etl_rejections (attempt_id, line_number, call_id, reason)
-    VALUES (:1, :2, :3, :4)
+    SELECT :attempt, line_number, call_id, reason FROM etl_test.partner_etl_stage_rejected
+"""
+ACCEPTED_COUNT = """
+    SELECT COUNT(*) AS total FROM etl_test.partner_etl_accepted WHERE attempt_id = :attempt
+"""
+REJECTION_COUNTS = """
+    SELECT reason, COUNT(*) AS occurrences, COUNT(DISTINCT line_number) AS line_count
+    FROM etl_test.partner_etl_stage_rejected
+    GROUP BY GROUPING SETS ((reason), ())
 """
 FINISH_ATTEMPT = """
     UPDATE etl_test.partner_etl_attempts
-    SET changed = :changed, updated = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+    SET rows_read = :rows_read, accepted = :accepted, rejected = :rejected,
+        changed = :changed, updated = SYS_EXTRACT_UTC(SYSTIMESTAMP)
     WHERE id = :attempt
 """
 FINISH_FILE = """
@@ -64,14 +69,6 @@ FINISH_FILE = """
     SET state = :state, latest_attempt = :attempt, updated = SYS_EXTRACT_UTC(SYSTIMESTAMP)
     WHERE file_id = :file_id
 """
-
-
-def validate(path, metadata):
-    with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != metadata["checksum"]:
-            raise ChecksumMismatch
-        stream.seek(0)
-        return validate_calls(stream, partner=True, upload_complete=bool(metadata["upload_complete"]))
 
 
 def prepare(pool, entry, mode, run_id):
@@ -84,62 +81,60 @@ def prepare(pool, entry, mode, run_id):
         if mode == "resume" and query(cursor, FILE_STATE, file_id=file_id)[0]["state"] != "pending":
             return None
         matches = query(cursor, DUPLICATE, file_id=file_id)
-    if mode == "resume" and matches:
-        return metadata, path, None
-    return metadata, path, validate(path, metadata)
+    return metadata, path, bool(matches and mode == "resume")
 
 
-def write_attempt(cursor, metadata, validated, duplicate, mode, run_id):
+def write_attempt(cursor, metadata, file_error, duplicate, mode, run_id):
     file_id = metadata["file_id"]
-    if validated is None:
-        quality = {"rows": 0, "accepted": 0, "rejected": 0, "reasons": {}, "file_error": None}
-    else:
-        quality = validated.quality()
     if duplicate:
         state = "duplicate"
-    elif not metadata["upload_complete"] or quality["file_error"] == "truncated_row":
+    elif not metadata["upload_complete"] or file_error == "truncated_row":
         state = "partial"
-    elif quality["file_error"]:
+    elif file_error:
         state = "invalid"
     else:
         state = "processed"
 
     output = cursor.var(int)
     execute(cursor, NEW_ATTEMPT, file_id=file_id, run_id=run_id, mode_name=mode, state=state,
-            rows_read=quality["rows"], accepted=quality["accepted"], rejected=quality["rejected"],
-            file_error=quality["file_error"], duplicate_of=duplicate, attempt=output)
+            file_error=file_error, duplicate_of=duplicate, attempt=output)
     attempt = output.getvalue()[0]
 
-    if validated:
-        with cursor.connection.cursor() as bulk:
-            if validated.records:
-                bulk.setinputsizes(None, None, 512, 512, oracledb.DB_TYPE_TIMESTAMP, None, None, 9)
-                accepted = ((attempt, line, *astuple(call)) for line, call in validated.records)
-                for batch in batched(accepted, 1000):
-                    bulk.executemany(ACCEPT_ROW, list(batch))
-            if validated.rejections:
-                bulk.setinputsizes(None, None, 512, 48)
-                rejected = ((attempt, item.line, item.call_id, item.reason) for item in validated.rejections)
-                for batch in batched(rejected, 1000):
-                    bulk.executemany(REJECT_ROW, list(batch))
+    accepted = rejected = 0
+    reasons = {}
+    if not duplicate or mode == "revalidate":
+        execute(cursor, sql("etl", "classify_stage"), attempt=attempt)
+        execute(cursor, COPY_REJECTIONS, attempt=attempt)
+        accepted = int(query(cursor, ACCEPTED_COUNT, attempt=attempt)[0]["total"])
+        for count in query(cursor, REJECTION_COUNTS):
+            if count["reason"] is None:
+                rejected = int(count["line_count"])
+            else:
+                reasons[count["reason"]] = int(count["occurrences"])
 
     changed = 0
-    if quality["accepted"] and (not duplicate or mode == "revalidate"):
+    if accepted:
         binds = {"attempt": attempt, "file_id": duplicate or file_id}
         changed = query(cursor, sql("etl", "count_new"), **binds)[0]["total"]
         execute(cursor, sql("etl", "insert_history"), **binds)
         changed += cursor.rowcount
         execute(cursor, sql("etl", "merge_calls"), **binds)
-    execute(cursor, FINISH_ATTEMPT, changed=changed, attempt=attempt)
+    execute(cursor, FINISH_ATTEMPT, rows_read=accepted + rejected, accepted=accepted, rejected=rejected,
+            changed=changed, attempt=attempt)
     execute(cursor, FINISH_FILE, state=state, attempt=attempt, file_id=file_id)
-    return {"status": state, "changed": int(changed), **quality}
+    return dict(status=state, changed=int(changed), rows=accepted + rejected, accepted=accepted,
+                rejected=rejected, reasons=reasons, file_error=file_error)
 
 
-def apply(pool, prepared, mode, run_id):
-    metadata, path, validated = prepared
+def apply(pool, prepared, mode, run_id, *, limits=None, previous=None):
+    metadata, path, skip_staging = prepared
+    limits = limits or load_limits()
     file_id = metadata["file_id"]
     started = perf_counter_ns()
-    with acquire(pool) as connection, connection.cursor() as cursor:
+    with acquire(pool, timeout_ms=limits.etl_sql_timeout_seconds * 1000) as connection, connection.cursor() as cursor:
+        file_error = None if skip_staging else stage_file(connection, path, metadata, limits)
+        if previous is not None:
+            previous.wait()
         query(cursor, LOCK_PARTNER, partner_id=metadata["partner_id"])
         if query(cursor, RUN_ATTEMPT, file_id=file_id, run_id=run_id):
             return False
@@ -148,10 +143,10 @@ def apply(pool, prepared, mode, run_id):
         matches = query(cursor, DUPLICATE, file_id=file_id)
         duplicate = matches[0]["file_id"] if matches else None
         if duplicate and mode == "resume":
-            validated = None
-        if validated is None and not duplicate:
-            validated = validate(path, metadata)
-        outcome = write_attempt(cursor, metadata, validated, duplicate, mode, run_id)
+            file_error = None
+        elif skip_staging:
+            file_error = stage_file(connection, path, metadata, limits)
+        outcome = write_attempt(cursor, metadata, file_error, duplicate, mode, run_id)
         connection.commit()
     level = logging.WARNING if (outcome["rejected"] or not metadata["upload_complete"]
                                 or outcome["file_error"]) else logging.INFO
@@ -164,23 +159,19 @@ def calendar_day(instant):
     return instant.replace(tzinfo=UTC).astimezone(MINSK).date()
 
 
-def validation_batches(candidates, jobs):
-    budget = upload_limit()
-    batch = []
-    size = 0
-    for entry in candidates:
-        byte_count = entry[0]["byte_count"]
-        if batch and (len(batch) == jobs or size + byte_count > budget):
-            yield batch
-            batch = []
-            size = 0
-        batch.append(entry)
-        size += byte_count
-    if batch:
-        yield batch
+def process_file(pool, entry, mode, run_id, limits, previous, finished):
+    try:
+        prepared = prepare(pool, entry, mode, run_id)
+        if prepared is not None:
+            return apply(pool, prepared, mode, run_id, limits=limits, previous=previous)
+        return False
+    finally:
+        if previous is not None:
+            previous.wait()
+        finished.set()
 
 
-async def run(mode="resume", receipt_date=None, run_id=None, *, jobs=4):
+async def run(mode="resume", receipt_date=None, run_id=None, *, limits=None):
     if mode not in ("resume", "revalidate") or (mode == "revalidate" and receipt_date is None):
         raise ValueError("Revalidation requires a receipt date")
     if receipt_date is not None and not isinstance(receipt_date, date):
@@ -188,7 +179,9 @@ async def run(mode="resume", receipt_date=None, run_id=None, *, jobs=4):
     identifier = hashlib.sha256(run_id.encode()).hexdigest()[:32] if run_id else uuid4().hex
     started = perf_counter_ns()
     event(logging.INFO, "run_started", run_id=identifier)
-    pool = await asyncio.to_thread(connection_pool, "worker")
+    limits = limits or load_limits()
+    jobs = limits.etl_parallelism
+    pool = await asyncio.to_thread(connection_pool, "worker", maximum=jobs)
     processed = failed = 0
     try:
         candidates = []
@@ -206,20 +199,19 @@ async def run(mode="resume", receipt_date=None, run_id=None, *, jobs=4):
                     candidates.append(entry)
         if failed:
             raise RuntimeError(f"ETL could not register {failed} file(s)")
-        for batch in validation_batches(candidates, jobs):
-            ready = await asyncio.gather(*(
-                asyncio.to_thread(prepare, pool, entry, mode, identifier) for entry in batch
+        for batch in batched(candidates, jobs):
+            events = [None, *(Event() for _ in batch)]
+            results = await asyncio.gather(*(
+                asyncio.to_thread(process_file, pool, entry, mode, identifier, limits, events[i], events[i + 1])
+                for i, entry in enumerate(batch)
             ), return_exceptions=True)
-            for (metadata, _), prepared in zip(batch, ready, strict=True):
-                try:
-                    if isinstance(prepared, Exception):
-                        raise prepared
-                    if prepared is not None:
-                        processed += await asyncio.to_thread(apply, pool, prepared, mode, identifier)
-                except Exception as error:
+            for (metadata, _), result in zip(batch, results, strict=True):
+                if isinstance(result, Exception):
                     failed += 1
                     event(logging.ERROR, "file_processing_failed", run_id=identifier,
-                          file_id=metadata["file_id"], error_code=error_type(error))
+                          file_id=metadata["file_id"], error_code=error_type(result))
+                else:
+                    processed += result
         with acquire(pool) as connection, connection.cursor() as cursor:
             oldest = query(cursor, """
                 SELECT MIN(received_at) AS oldest FROM etl_test.partner_etl_files WHERE state = 'pending'
@@ -243,7 +235,13 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
-        asyncio.run(run(args.mode, args.date, args.run_id))
+        limits = load_limits()
+        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+        budget = limits.etl_memory_max_bytes
+        if soft != resource.RLIM_INFINITY:
+            budget = min(budget, soft)
+        resource.setrlimit(resource.RLIMIT_AS, (budget, hard))
+        asyncio.run(run(args.mode, args.date, args.run_id, limits=limits))
     except Exception as error:
         event(logging.ERROR, "run_failed", error_code=error_type(error))
         return 1

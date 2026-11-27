@@ -40,9 +40,9 @@ def connection_pool(role="client", *, maximum=4):
 
 
 @contextmanager
-def acquire(pool):
+def acquire(pool, *, timeout_ms=30_000):
     with pool.acquire() as connection:
-        connection.call_timeout = 30_000
+        connection.call_timeout = timeout_ms
         yield connection
 
 

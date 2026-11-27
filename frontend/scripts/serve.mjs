@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import next from "next";
 import { demoAccounts, getConfig } from "../src/server/config.ts";
 import { HttpError } from "../src/server/http.ts";
+import { loadUploadLimits } from "../src/server/upload-limits.ts";
 
 const protectedForwarding = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"];
 
@@ -58,7 +59,8 @@ async function start() {
       response.end();
     }
   };
-  const server = tls ? createHttpsServer(tls, dispatch) : createHttpServer(dispatch);
+  const options = { requestTimeout: loadUploadLimits().upload_timeout_seconds * 1000 };
+  const server = tls ? createHttpsServer({ ...tls, ...options }, dispatch) : createHttpServer(options, dispatch);
   server.on("error", (error) => {
     console.error(error.code === "EADDRINUSE" ? `Порт ${hostname}:${port} занят` : "Не удалось запустить frontend");
     process.exitCode = 1;

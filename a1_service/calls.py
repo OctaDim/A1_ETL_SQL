@@ -69,22 +69,42 @@ class InterruptedRow(Exception):
     pass
 
 
+class RecordTooLarge(Exception):
+    pass
+
+
 class CsvLines:
-    def __init__(self, stream, upload_complete):
-        self.source = enumerate(stream, 1)
+    def __init__(self, stream, upload_complete, max_record_bytes):
+        self.stream = stream
+        self.line_number = 0
         self.upload_complete = upload_complete
+        self.max_record_bytes = max_record_bytes
+        self.record_bytes = 0
         self.record = []
 
     def __iter__(self):
         return self
 
     def __next__(self):
-        line_number, raw = next(self.source)
-        text = raw.decode("utf-8-sig" if line_number == 1 else "utf-8", errors="surrogateescape")
+        if self.max_record_bytes is None:
+            raw = self.stream.readline()
+        else:
+            raw = self.stream.readline(self.max_record_bytes - self.record_bytes + 1)
+        if not raw:
+            raise StopIteration
+        self.line_number += 1
+        self.record_bytes += len(raw)
+        if self.max_record_bytes is not None and self.record_bytes > self.max_record_bytes:
+            raise RecordTooLarge
+        text = raw.decode("utf-8-sig" if self.line_number == 1 else "utf-8", errors="surrogateescape")
         self.record.append(text)
         if not self.upload_complete and not raw.endswith(b"\n"):
             raise InterruptedRow
         return text
+
+    def reset_record(self):
+        self.record.clear()
+        self.record_bytes = 0
 
     def recovered_call_id(self, index):
         try:
@@ -170,58 +190,79 @@ def parse_call(row):
     return Call(row["call_id"], row["subscriber_id"], start, duration, cost, status), ()
 
 
-def validate_calls(stream: BinaryIO, *, partner=False, upload_complete=True) -> Validation:
-    """Read UTF-8 CSV, retain valid rows and return one reason entry per failed check."""
-    lines = CsvLines(stream, upload_complete)
+@dataclass
+class CsvStatus:
+    file_error: str | None = None
+
+
+def read_calls(stream: BinaryIO, status: CsvStatus, *, upload_complete=True, max_record_bytes=None):
+    """Yield parsed rows and individual rejection reasons without retaining past rows."""
+    lines = CsvLines(stream, upload_complete, max_record_bytes)
     reader = csv.reader(lines, strict=True)
-    result = Validation([], [])
     try:
         header = [column.strip() for column in next(reader)]
+    except RecordTooLarge:
+        status.file_error = "record_too_large"
+        return
     except (StopIteration, csv.Error, UnicodeError, InterruptedRow):
-        result.file_error = "invalid_header"
-        return result
+        status.file_error = "invalid_header"
+        return
     if len(header) != len(COLUMNS) or set(header) != set(COLUMNS):
-        result.file_error = "invalid_header"
-        return result
+        status.file_error = "invalid_header"
+        return
 
     call_id_index = header.index("call_id")
-    groups = defaultdict(list)
     while True:
         start_line = reader.line_num + 1
-        lines.record.clear()
+        lines.reset_record()
         try:
             fields = next(reader)
         except StopIteration:
             break
+        except RecordTooLarge:
+            status.file_error = "record_too_large"
+            yield Rejection(start_line, lines.recovered_call_id(call_id_index), status.file_error)
+            break
         except InterruptedRow:
-            result.rejections.append(Rejection(start_line, lines.recovered_call_id(call_id_index),
-                                               "truncated_row"))
+            yield Rejection(start_line, lines.recovered_call_id(call_id_index), "truncated_row")
             break
         except csv.Error as error:
             truncated = "unexpected end of data" in str(error)
             reason = "truncated_row" if truncated else "invalid_csv_syntax"
-            result.rejections.append(Rejection(start_line, lines.recovered_call_id(call_id_index), reason))
-            result.file_error = reason
+            status.file_error = reason
+            yield Rejection(start_line, lines.recovered_call_id(call_id_index), reason)
             if truncated:
                 break
             continue
         if not fields:
             continue
         if any(invalid_utf8(field) for field in fields):
-            result.rejections.append(Rejection(start_line, readable_call_id(fields, call_id_index),
-                                               "invalid_utf8"))
+            yield Rejection(start_line, readable_call_id(fields, call_id_index), "invalid_utf8")
             continue
         if len(fields) != len(header):
-            result.rejections.append(Rejection(start_line, readable_call_id(fields, call_id_index),
-                                               "invalid_column_count"))
+            yield Rejection(start_line, readable_call_id(fields, call_id_index), "invalid_column_count")
             continue
         row = dict(zip(header, (field.strip() for field in fields), strict=True))
         call, reasons = parse_call(row)
         if reasons:
             call_id = readable_call_id(fields, call_id_index)
-            result.rejections.extend(Rejection(start_line, call_id, reason) for reason in reasons)
+            for reason in reasons:
+                yield Rejection(start_line, call_id, reason)
         else:
-            groups[call.call_id].append((start_line, call))
+            yield start_line, call
+
+
+def validate_calls(stream: BinaryIO, *, partner=False, upload_complete=True) -> Validation:
+    """Aggregate the small training CSV and provide the in-memory reference validator."""
+    result = Validation([], [])
+    status = CsvStatus()
+    groups = defaultdict(list)
+    for row in read_calls(stream, status, upload_complete=upload_complete):
+        if isinstance(row, Rejection):
+            result.rejections.append(row)
+        else:
+            groups[row[1].call_id].append(row)
+    result.file_error = status.file_error
 
     for call_id, entries in groups.items():
         first, *duplicates = entries

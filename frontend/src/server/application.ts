@@ -2,6 +2,7 @@ import { airflowHealth } from "./airflow.ts";
 import { ensureOrigin, requireUser } from "./auth.ts";
 import { getConfig, type User } from "./config.ts";
 import { HttpError, json, readRequestJson, record as isRecord } from "./http.ts";
+import { loadUploadLimits } from "./upload-limits.ts";
 
 type Access = "session" | "reports" | "read" | "upload" | "intake-health";
 type Config = ReturnType<typeof getConfig>;
@@ -361,20 +362,15 @@ async function readJsonRequest(request: Request): Promise<{ params: unknown; par
   return { params: data.params ?? {}, partnerId: data.partnerId as string | undefined };
 }
 
-function uploadSizeLimit(access: Access): number {
-  const uploadLimit = Number(process.env.A1_MAX_UPLOAD_BYTES ?? 8 * 1024 * 1024);
-  if (!Number.isSafeInteger(uploadLimit) || uploadLimit < 1 || uploadLimit > Number.MAX_SAFE_INTEGER - MULTIPART_OVERHEAD) {
-    throw new HttpError(500, "Некорректный лимит загрузки на сервере.");
-  }
-  return access === "upload" ? uploadLimit : Math.min(1024 * 1024, uploadLimit);
-}
-
 async function readFileRequest(request: Request, access: Access) {
   const type = request.headers.get("content-type");
   if (!type?.toLowerCase().startsWith("multipart/form-data;")) {
     throw new HttpError(422, "Выберите файл.");
   }
-  const limit = uploadSizeLimit(access);
+  const limits = loadUploadLimits();
+  const limit = Math.min(limits.upload_max_bytes,
+    access === "upload" ? limits.multipart_upload_max_bytes : limits.summary_max_bytes);
+  if (limit > Number.MAX_SAFE_INTEGER - MULTIPART_OVERHEAD) throw serviceFailure();
   const body = await boundedBody(request, limit + MULTIPART_OVERHEAD);
   const form = await new Response(body, { headers: { "content-type": type } }).formData().catch(() => {
     throw new HttpError(422, "Не удалось прочитать файл.");
@@ -398,11 +394,9 @@ function setFilename(headers: Headers, source: string): void {
   }
 }
 
-function relayUpload(request: Request, headers: Headers): BodyInit {
-  const limit = uploadSizeLimit("upload");
+function relayUpload(request: Request, headers: Headers, limit: number): BodyInit {
   const length = request.headers.get("content-length");
   if (length !== null) {
-    if (!/^\d{1,16}$/.test(length)) throw invalidInput();
     lengthGuard(request, limit);
     headers.set("content-length", length);
   }
@@ -495,6 +489,7 @@ const apiErrors: Record<number, string> = {
   422: "API отклонил параметры запроса.",
   429: "Слишком много запросов. Повторите позже.",
   503: "API временно недоступен.",
+  507: "В каталоге приёма недостаточно места.",
 };
 
 async function readApplicationResponse(response: Response, partner?: string) {
@@ -533,6 +528,9 @@ export function partnerExportReader(user: User, selected?: string) {
   };
 }
 
+let activeUploads = 0;
+let activeLargeUploads = 0;
+
 export async function applicationOperation(request: Request, id: string) {
   if (!Object.hasOwn(operations, id)) throw new HttpError(404, "Операция недоступна.");
   const operation = operations[id];
@@ -542,6 +540,27 @@ export async function applicationOperation(request: Request, id: string) {
   ensureOrigin(request);
   if (operation.health) return checkHealth(config, user, request, id, operation);
 
+  if (operation.access !== "upload") return submitOperation(request, operation, config, user);
+  const limits = loadUploadLimits();
+  const length = request.headers.get("content-length");
+  if (length !== null && !/^\d{1,16}$/.test(length)) throw invalidInput();
+  // For multipart, a small request body guarantees that the contained file is also small.
+  const large = length === null || Number(length) >= limits.upload_large_threshold_bytes;
+  if (activeUploads >= limits.upload_parallelism || (large && activeLargeUploads >= limits.upload_large_parallelism)) {
+    throw new HttpError(429, apiErrors[429]);
+  }
+  activeUploads++;
+  if (large) activeLargeUploads++;
+  try {
+    return await submitOperation(request, operation, config, user, limits);
+  } finally {
+    activeUploads--;
+    if (large) activeLargeUploads--;
+  }
+}
+
+async function submitOperation(request: Request, operation: Operation, config: Config, user: User,
+  uploadLimits?: ReturnType<typeof loadUploadLimits>) {
   const headers = new Headers({ accept: "application/json" });
   let path = operation.path;
   let body: BodyInit | undefined;
@@ -571,8 +590,9 @@ export async function applicationOperation(request: Request, id: string) {
     if (operation.access === "upload") await verifyUploadTarget(config, scope);
     for (const [name, value] of Object.entries(partnerHeaders(scope.partner, scope.token))) headers.set(name, value);
   }
-  if (stream) body = relayUpload(request, headers);
-  const init = { method: operation.method, headers, body, ...(stream ? { duplex: "half" } : {}) };
+  if (stream && uploadLimits) body = relayUpload(request, headers, uploadLimits.upload_max_bytes);
+  const signal = uploadLimits ? AbortSignal.timeout(uploadLimits.upload_timeout_seconds * 1000) : undefined;
+  const init = { method: operation.method, headers, body, signal, ...(stream ? { duplex: "half" } : {}) };
   const response = await requestApplication(config, path, init);
   return json(await readApplicationResponse(response, scope?.partner), response.status);
 }

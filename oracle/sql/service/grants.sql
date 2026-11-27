@@ -29,3 +29,7 @@ GRANT SELECT ON partner_call_history TO etl_api
 GRANT INSERT ON partner_call_history TO etl_worker
 /
 GRANT SELECT ON partner_etl_accepted TO etl_worker
+/
+GRANT INSERT, SELECT ON partner_etl_stage_rows TO etl_worker
+/
+GRANT INSERT, SELECT ON partner_etl_stage_rejected TO etl_worker

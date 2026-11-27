@@ -96,3 +96,24 @@ CREATE TABLE partner_call_history (
 )
 /
 CREATE INDEX partner_history_period ON partner_call_history (call_row_id, start_time, id)
+/
+CREATE GLOBAL TEMPORARY TABLE partner_etl_stage_rows (
+    line_number NUMBER PRIMARY KEY,
+    call_id VARCHAR2(128 CHAR) NOT NULL,
+    subscriber_id VARCHAR2(128 CHAR) NOT NULL,
+    start_time TIMESTAMP(6) NOT NULL,
+    duration_sec NUMBER(18) NOT NULL,
+    cost NUMBER(28,9) NOT NULL,
+    status VARCHAR2(9) NOT NULL CHECK (status IN ('completed', 'failed')),
+    created TIMESTAMP(6) DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+    updated TIMESTAMP(6) DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL
+) ON COMMIT DELETE ROWS
+/
+CREATE GLOBAL TEMPORARY TABLE partner_etl_stage_rejected (
+    line_number NUMBER NOT NULL,
+    call_id VARCHAR2(128 CHAR),
+    reason VARCHAR2(48) NOT NULL,
+    created TIMESTAMP(6) DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+    updated TIMESTAMP(6) DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
+    PRIMARY KEY (line_number, reason)
+) ON COMMIT DELETE ROWS

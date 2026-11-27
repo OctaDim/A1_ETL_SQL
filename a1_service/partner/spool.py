@@ -6,25 +6,27 @@ import json
 import os
 import re
 import shutil
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 from a1_service.db import ROOT
+from a1_service.limits import load_limits
 
 FILE_ID = re.compile(r"[a-f0-9]{32}")
-DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 
 
 class ChecksumMismatch(ValueError):
     pass
 
 
+class SpoolCapacityExceeded(Exception):
+    pass
+
+
 def upload_limit():
-    limit = int(os.environ.get("A1_MAX_UPLOAD_BYTES", DEFAULT_MAX_BYTES))
-    if limit < 1:
-        raise ValueError("Upload limit must be positive")
-    return limit
+    return load_limits().upload_max_bytes
 
 
 def spool_root():
@@ -65,12 +67,21 @@ def write_json(path, values):
     sync_directory(path.parent)
 
 
+@contextmanager
+def capacity_lock(root):
+    with (root / ".capacity.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def publish(staging, meta, *, end, checksum, size, complete):
-    meta.update(received_at=end.isoformat(), checksum=checksum, byte_count=size,
-                upload_complete=int(complete))
-    write_json(staging / "metadata.json", meta)
-    staging.rename(staging.parent / meta["file_id"])
-    sync_directory(staging.parent)
+    with capacity_lock(staging.parent):
+        meta.update(received_at=end.isoformat(), checksum=checksum, byte_count=size,
+                    upload_complete=int(complete))
+        write_json(staging / "metadata.json", meta)
+        (staging / "reserved").unlink(missing_ok=True)
+        staging.rename(staging.parent / meta["file_id"])
+        sync_directory(staging.parent)
     return meta
 
 
@@ -108,6 +119,29 @@ class Upload:
         self.size += len(chunk)
         self.digest.update(chunk)
 
+    def reserve(self, requested, limits):
+        root = self.staging.parent
+        with capacity_lock(root):
+            occupied = remaining = 0
+            for entry in root.iterdir():
+                if not (FILE_ID.fullmatch(entry.name) or entry.name.startswith(".receiving-")):
+                    continue
+                try:
+                    size = (entry / "payload").stat().st_size
+                except FileNotFoundError:
+                    continue
+                occupied += size
+                if entry.name.startswith(".receiving-"):
+                    try:
+                        reserved = int((entry / "reserved").read_text(encoding="ascii"))
+                    except FileNotFoundError:
+                        continue
+                    remaining += max(0, reserved - size)
+            if (occupied + remaining + requested > limits.spool_max_bytes
+                    or shutil.disk_usage(root).free - remaining - requested < limits.spool_min_free_bytes):
+                raise SpoolCapacityExceeded
+            write_json(self.staging / "reserved", requested)
+
     def finish(self, *, complete):
         self.stream.flush()
         os.fsync(self.stream.fileno())
@@ -117,7 +151,8 @@ class Upload:
         )
 
     def discard(self):
-        shutil.rmtree(self.staging)
+        with capacity_lock(self.staging.parent):
+            shutil.rmtree(self.staging)
 
     def __exit__(self, *_):
         try:
@@ -141,8 +176,10 @@ def uploads():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 meta = json.loads((staging / "metadata.json").read_text(encoding="utf-8"))
                 if "received_at" in meta:
-                    staging.rename(root / meta["file_id"])
-                    sync_directory(root)
+                    with capacity_lock(root):
+                        (staging / "reserved").unlink(missing_ok=True)
+                        staging.rename(root / meta["file_id"])
+                        sync_directory(root)
                     continue
                 payload = staging / "payload"
                 info = payload.stat()

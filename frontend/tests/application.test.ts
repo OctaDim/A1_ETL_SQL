@@ -9,6 +9,7 @@ import {
 import { createSession } from "../src/server/auth.ts";
 import type { User } from "../src/server/config.ts";
 import { HttpError } from "../src/server/http.ts";
+import { loadUploadLimits } from "../src/server/upload-limits.ts";
 
 const location = mkdtempSync(join(tmpdir(), "a1-web-application-check-"));
 const configPath = join(location, "config.json");
@@ -109,6 +110,50 @@ test("прямые вызовы скрытых операций запрещен
   await assert.rejects(applicationOperation(request({}, staff), "partner-upload"), status(403));
   await assert.rejects(applicationOperation(request({}, staff), "partner-upload-health"), status(403));
   assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("BFF применяет общий лимит и отдельный лимит больших загрузок до запроса к API", async (t) => {
+  const cookie = await cookies();
+  const threshold = loadUploadLimits().upload_large_threshold_bytes;
+  let count = 0;
+  let expected = 0;
+  let started = Promise.withResolvers<void>();
+  let release = Promise.withResolvers<void>();
+  const upstream = t.mock.method(globalThis, "fetch", async (_url: URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      if (++count === expected) started.resolve();
+      await release.promise;
+    }
+    return Response.json({ data: {} }, { headers: { "x-a1-partner": "buyer-a" } });
+  });
+
+  function upload(size?: number) {
+    const headers = new Headers({ origin: ORIGIN, cookie, "content-type": "application/octet-stream" });
+    if (size !== undefined) headers.set("content-length", String(size));
+    return applicationOperation(new Request(ORIGIN, { method: "POST", headers, body: "x" }), "partner-upload");
+  }
+
+  async function check(admitted: (number | undefined)[], rejected: (number | undefined)[]) {
+    count = 0;
+    expected = admitted.length;
+    started = Promise.withResolvers<void>();
+    release = Promise.withResolvers<void>();
+    const running = admitted.map(upload);
+    try {
+      await started.promise;
+      const calls = upstream.mock.callCount();
+      for (const size of rejected) await assert.rejects(upload(size), status(429));
+      assert.equal(upstream.mock.callCount(), calls);
+    } finally {
+      release.resolve();
+      await Promise.all(running);
+    }
+  }
+
+  await check(Array(10).fill(threshold - 1), [1]);
+  await check([threshold, undefined], [threshold, undefined]);
+  await check([threshold, undefined, ...Array(8).fill(1)], [1, threshold]);
+  await check([threshold], []);
 });
 
 test("проверка приёма использует область партнёра и возвращает только общий статус", async (t) => {

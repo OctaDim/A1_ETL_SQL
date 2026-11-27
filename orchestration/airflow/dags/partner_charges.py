@@ -9,6 +9,7 @@ import pendulum
 from airflow.exceptions import AirflowFailException
 from airflow.sdk import Param, Variable, dag, get_current_context, task
 
+from a1_service.limits import load_limits
 from orchestration.airflow.schedule import DEFAULT_PROCESSING_TIME, PROCESSING_TIME_KEY, daily_cron
 
 PROJECT = Path(__file__).resolve().parents[3]
@@ -19,7 +20,7 @@ PROJECT = Path(__file__).resolve().parents[3]
     start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Minsk"),
     schedule=daily_cron(Variable.get(PROCESSING_TIME_KEY, default=DEFAULT_PROCESSING_TIME)),
     catchup=False,
-    max_active_runs=1,
+    max_active_runs=load_limits().etl_max_active_runs,
     params={
         "mode": Param("resume", enum=["resume", "revalidate"]),
         "receipt_date": Param(None, type=["null", "string"], format="date"),

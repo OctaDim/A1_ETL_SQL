@@ -199,6 +199,7 @@
   "Файлов выбрано: {count}": "{count} files selected",
   "Некорректный заголовок CSV": "Invalid CSV header",
   "Неполная строка": "Incomplete row",
+  "Превышен допустимый размер записи CSV": "CSV record exceeds the size limit",
   "Некорректный синтаксис CSV": "Invalid CSV syntax",
   "Некорректная кодировка UTF-8": "Invalid UTF-8 encoding",
   "Некорректное число столбцов": "Invalid column count",

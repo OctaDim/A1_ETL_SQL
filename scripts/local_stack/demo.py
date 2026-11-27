@@ -233,7 +233,7 @@ def frontend_environment(local, directory, env, ports):
 def digest_files(files):
     digest = hashlib.sha256()
     for path in sorted(files):
-        digest.update(os.fsencode(path.relative_to(FRONTEND)) + b"\0")
+        digest.update(os.fsencode(path.relative_to(ROOT)) + b"\0")
         digest.update(path.read_bytes())
     return digest.hexdigest()
 
@@ -270,6 +270,7 @@ def prepare_frontend(local, env, log_path, run_logged):
 
     build_files = dependency_files + list(FRONTEND.glob("next.config.*")) + [
         FRONTEND / "tsconfig.json", FRONTEND / "config" / "frontend-access.json",
+        ROOT / "config" / "partner-etl.json",
     ]
     for directory in ("src", "public"):
         build_files.extend(path for path in (FRONTEND / directory).rglob("*") if path.is_file())

@@ -47,6 +47,7 @@ export type CallRow = {
 const reasonLabels: Record<string, string> = {
   invalid_header: "Некорректный заголовок CSV",
   truncated_row: "Неполная строка",
+  record_too_large: "Превышен допустимый размер записи CSV",
   invalid_csv_syntax: "Некорректный синтаксис CSV",
   invalid_utf8: "Некорректная кодировка UTF-8",
   invalid_column_count: "Некорректное число столбцов",

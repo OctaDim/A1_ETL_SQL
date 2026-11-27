@@ -1,14 +1,20 @@
 """Compatibility contract between FastAPI and the web BFF."""
 
+import asyncio
 import hashlib
 import importlib
 import json
+from asyncio import Semaphore
+from dataclasses import replace
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from a1_service.api import app
+from a1_service.limits import load_limits
 
 ROUTES = importlib.import_module("a1_service.api.app")
 REPORTS = importlib.import_module("a1_service.api.partner_queries")
@@ -16,13 +22,17 @@ TOKEN = "scoped-unit-test-token"
 
 
 @pytest.fixture
-def secured_api(monkeypatch, tmp_path):
+def secured_api(monkeypatch, tmp_path, request):
     monkeypatch.setattr(
         app.state, "credentials",
         {hashlib.sha256(TOKEN.encode()).hexdigest(): ("buyer-a", frozenset({"read", "upload"}))},
         raising=False,
     )
     monkeypatch.setattr(app.state, "pool", object(), raising=False)
+    limits = replace(load_limits(), **getattr(request, "param", {}))
+    monkeypatch.setattr(app.state, "limits", limits, raising=False)
+    monkeypatch.setattr(app.state, "upload_slots", Semaphore(limits.upload_parallelism), raising=False)
+    monkeypatch.setattr(app.state, "large_upload_slots", Semaphore(limits.upload_large_parallelism), raising=False)
     monkeypatch.setenv("A1_INBOX", str(tmp_path))
     monkeypatch.setattr(ROUTES, "register", lambda pool, metadata: 7.0)
     selected = []
@@ -129,6 +139,58 @@ def test_legacy_and_utf8_headers_preserve_file_identity_and_raw_bytes(secured_ap
         assert (location / "payload").read_bytes() == payload
         meta = json.loads((location / "metadata.json").read_text())
         assert (meta["filename"], meta["partner_id"]) == (name, "buyer-a")
+
+
+@pytest.mark.parametrize("secured_api", [{"upload_max_bytes": 4, "spool_max_bytes": 6}], indirect=True)
+def test_upload_limits_reject_a_large_request_and_a_full_spool(secured_api):
+    client, _, inbox = secured_api
+    path = "/api/v1/partner/files"
+    assert client.post(path, content=b"12345").status_code == 413
+    assert client.post(path, content=b"1234").status_code == 201
+    assert client.post(path, content=b"123").status_code == 507
+    assert len(list(inbox.glob("*/payload"))) == 1
+
+
+def test_upload_slots_limit_total_large_and_unknown_requests(secured_api, monkeypatch):
+    limits = app.state.limits
+    threshold = limits.upload_large_threshold_bytes
+    monkeypatch.setattr(ROUTES, "partner_for", lambda request, permission: "buyer-a")
+
+    def upload(size):
+        headers = {} if size is None else {"content-length": str(size)}
+        return ROUTES.upload_file(SimpleNamespace(app=app, headers=headers))
+
+    async def check(admitted, rejected):
+        started, release = asyncio.Event(), asyncio.Event()
+        remaining = len(admitted)
+
+        async def receive(*args):
+            nonlocal remaining
+            remaining -= 1
+            if remaining == 0:
+                started.set()
+            await release.wait()
+
+        monkeypatch.setattr(ROUTES, "receive_partner_file", receive)
+        running = [asyncio.create_task(upload(size)) for size in admitted]
+        try:
+            await asyncio.wait_for(started.wait(), 1)
+            for size in rejected:
+                with pytest.raises(HTTPException) as error:
+                    await asyncio.wait_for(upload(size), 1)
+                assert error.value.status_code == 429
+                assert error.value.headers == {"Retry-After": "5"}
+        finally:
+            release.set()
+            await asyncio.gather(*running)
+
+    async def exercise():
+        await check([threshold - 1] * 10, [threshold - 1])
+        await check([threshold, None], [threshold, None])
+        await check([threshold, None] + [1] * 8, [1, None])
+        await check([threshold], [])
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("encoded", ["%C3%28", "bad%encoding"])

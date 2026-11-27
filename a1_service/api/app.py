@@ -4,7 +4,7 @@ import asyncio
 import logging
 import os
 import re
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import date, datetime, time, timedelta
 from tempfile import SpooledTemporaryFile, TemporaryFile
 from time import perf_counter_ns
@@ -18,21 +18,23 @@ from starlette.responses import JSONResponse
 
 from a1_service.api.auth import load_credentials, partner_for
 from a1_service.calls import MINSK, validate_calls
+from a1_service.api.partner_queries import router as partner_router
+from a1_service.api.responses import envelope
 from a1_service.db import acquire, connection_pool, elapsed_ms, execute, select
 from a1_service.diagnostics import error_type, event
-from a1_service.api.partner_queries import router as partner_router
+from a1_service.limits import load_limits
 from a1_service.partner.registry import register
-from a1_service.api.responses import envelope
-from a1_service.partner.spool import Upload, ensure_spool_root, upload_limit
+from a1_service.partner.spool import SpoolCapacityExceeded, Upload, ensure_spool_root
 from oracle.sql_files import sql
-
-TRAINING_MAX_BYTES = 1024 * 1024
 
 
 @asynccontextmanager
 async def lifespan(app):
     app.state.credentials = load_credentials()
-    app.state.summary_slots = asyncio.Semaphore(2)
+    limits = app.state.limits = load_limits()
+    app.state.summary_slots = asyncio.Semaphore(limits.summary_parallelism)
+    app.state.upload_slots = asyncio.Semaphore(limits.upload_parallelism)
+    app.state.large_upload_slots = asyncio.Semaphore(limits.upload_large_parallelism)
     pool = await run_in_threadpool(connection_pool)
     app.state.pool = pool
     try:
@@ -80,7 +82,6 @@ def partner_upload_health(request: Request):
     """Check authenticated file intake without creating an upload or triggering ETL."""
     partner_for(request, "upload")
     try:
-        upload_limit()
         with TemporaryFile(dir=ensure_spool_root()) as probe:
             probe.write(b"intake health")
             probe.flush()
@@ -129,6 +130,8 @@ def prefix_count(request: Request):
 
 def body_bounds(request, maximum):
     header = request.headers.get("content-length")
+    if header is not None and not re.fullmatch(r"[0-9]{1,16}", header):
+        raise HTTPException(400, "Invalid Content-Length")
     declared = int(header) if header is not None else None
     if declared is not None and declared > maximum:
         raise HTTPException(413, "Upload exceeds the size limit")
@@ -154,9 +157,10 @@ def training_result(stream):
 
 @app.post("/api/v1/calls/summary")
 async def csv_summary(request: Request):
-    maximum, declared = body_bounds(request, min(TRAINING_MAX_BYTES, upload_limit()))
+    limits = request.app.state.limits
+    maximum, declared = body_bounds(request, min(limits.summary_max_bytes, limits.upload_max_bytes))
     size = 0
-    with SpooledTemporaryFile(max_size=1024 * 1024) as stream:
+    with SpooledTemporaryFile(max_size=limits.read_block_bytes) as stream:
         try:
             async for chunk in request.stream():
                 size += len(chunk)
@@ -175,20 +179,40 @@ async def csv_summary(request: Request):
     return envelope({"subscriber_summary": summary, "quality": quality})
 
 
-@app.post("/api/v1/partner/files", status_code=201, tags=["Partner ETL"])
+@app.post("/api/v1/partner/files", status_code=201, tags=["Partner ETL"],
+          responses={429: {"description": "Upload capacity in use"}, 507: {"description": "Insufficient spool capacity"}})
 async def upload_file(request: Request):
     partner = partner_for(request, "upload")
-    maximum, declared = body_bounds(request, upload_limit())
+    limits = request.app.state.limits
+    maximum, declared = body_bounds(request, limits.upload_max_bytes)
+    slots = request.app.state.upload_slots
+    large = declared is None or declared >= limits.upload_large_threshold_bytes
+    large_slots = request.app.state.large_upload_slots if large else None
+    if slots.locked() or (large_slots is not None and large_slots.locked()):
+        raise HTTPException(429, "Too many active uploads", headers={"Retry-After": "5"})
+    async with slots, (large_slots if large_slots is not None else nullcontext()):
+        return await receive_partner_file(request, partner, limits, maximum, declared)
+
+
+async def receive_partner_file(request, partner, limits, maximum, declared):
+    capacity = maximum if declared is None else declared
     with Upload(partner, upload_filename(request)) as upload:
+        reserved = False
         try:
             async for chunk in request.stream():
-                if upload.size + len(chunk) > maximum:
+                if upload.size + len(chunk) > capacity:
                     raise HTTPException(413, "Upload exceeds the size limit")
+                if not reserved:
+                    await run_in_threadpool(upload.reserve, capacity, limits)
+                    reserved = True
                 await run_in_threadpool(upload.write, chunk)
+        except SpoolCapacityExceeded:
+            await run_in_threadpool(upload.discard)
+            raise HTTPException(507, "Insufficient spool capacity") from None
         except ClientDisconnect:
             complete = False
         except HTTPException:
-            upload.discard()
+            await run_in_threadpool(upload.discard)
             raise
         else:
             complete = declared is None or declared == upload.size

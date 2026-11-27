@@ -204,14 +204,14 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
     monkeypatch.setattr(demo_fixtures, "register", register)
     with pytest.raises(OSError, match="registration"):
         demo_fixtures.seed(tmp_path, None)
-    published = {path.name: (path / "payload").read_bytes() for path in tmp_path.iterdir()}
+    published = {path.parent.name: path.read_bytes() for path in tmp_path.glob("*/payload")}
     assert len(published) == 8
 
     monkeypatch.setattr(demo_fixtures, "register", lambda _pool, row: receipts.setdefault(row["file_id"], row))
     demo_fixtures.seed(tmp_path, None)
     demo_fixtures.seed(tmp_path, None)
     assert Counter(row["partner_id"] for row in receipts.values()) == {"local-demo": 15, "local-demo-b": 10}
-    assert len(list(tmp_path.iterdir())) == 25
+    assert len(list(tmp_path.glob("*/payload"))) == 25
     for file_id, content in published.items():
         assert (tmp_path / file_id / "payload").read_bytes() == content
     reports = defaultdict(dict)
@@ -406,6 +406,11 @@ def test_frontend_reuses_installed_dependencies_and_build_until_source_changes(t
     page.write_text("before")
     for name in ("package.json", "package-lock.json", "tsconfig.json"):
         (frontend / name).write_text("{}")
+    (frontend / "config").mkdir()
+    (frontend / "config" / "frontend-access.json").write_text("{}")
+    (tmp_path / "config").mkdir()
+    etl_config = tmp_path / "config" / "partner-etl.json"
+    etl_config.write_text('{"upload_parallelism": 2}')
     local = tmp_path / ".local"
     local.mkdir(mode=0o700)
     bin_dir = tmp_path / "node" / "bin"
@@ -445,6 +450,10 @@ def test_frontend_reuses_installed_dependencies_and_build_until_source_changes(t
     page.write_text("after")
     demo.prepare_frontend(local, env, log_path, run_logged)
     assert calls == ["ci", "build", "build"]
+
+    etl_config.write_text('{"upload_parallelism": 10}')
+    demo.prepare_frontend(local, env, log_path, run_logged)
+    assert calls == ["ci", "build", "build", "build"]
 
 
 def test_demo_rejects_mismatched_airflow_trigger_credentials(demo_paths):
