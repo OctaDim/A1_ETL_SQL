@@ -29,6 +29,11 @@ async function waitForDetailHeading(page, heading) {
   }, await heading.elementHandle());
 }
 
+function scrollAfterPaint(page) {
+  return page.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)))));
+}
+
 let browser;
 try {
   browser = await chromium.launch();
@@ -418,6 +423,31 @@ try {
   await report.getByText(latest.file_id, { exact: true }).waitFor();
   const latestHeading = report.getByRole("heading", { name: latest.filename, exact: true });
   assert.equal(await latestHeading.evaluate((heading) => document.activeElement === heading), false);
+  stage = "обновление списка файлов сохраняет позицию прокрутки и открытый отчёт";
+  const refreshFiles = page.locator("#panel-etl").getByRole("button", { name: "Обновить список", exact: true });
+  const filesUrl = (url) => url.pathname === bff + "app/partner-files";
+  const { promise: filesGate, resolve: releaseFiles } = Promise.withResolvers();
+  await page.route(filesUrl, async (route) => {
+    await filesGate;
+    await route.continue();
+  }, { times: 1 });
+  await refreshFiles.evaluate((button) => button.scrollIntoView({ block: "start" }));
+  const beforeFiles = await page.evaluate(() => window.scrollY);
+  assert.ok(beforeFiles > 0);
+  const filesStarted = page.waitForRequest((request) => filesUrl(new URL(request.url())));
+  const filesRefreshed = page.waitForResponse((response) => filesUrl(new URL(response.url())));
+  try {
+    await refreshFiles.click();
+    await filesStarted;
+    assert.equal(await scrollAfterPaint(page), beforeFiles);
+    assert.ok(await latestFile.isVisible());
+    assert.ok(await latestHeading.isVisible());
+  } finally {
+    releaseFiles();
+  }
+  assert.equal((await filesRefreshed).status(), 200);
+  assert.equal(await scrollAfterPaint(page), beforeFiles);
+  stage = "навигация по отчётам и таблица файлов";
   for (let click = 0; click < 2; click++) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await latestFile.click();
@@ -682,9 +712,7 @@ try {
   try {
     await refreshStatus.click();
     await refreshStarted;
-    const duringRefresh = await page.evaluate(() => new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)))));
-    assert.equal(duringRefresh, beforeRefresh);
+    assert.equal(await scrollAfterPaint(page), beforeRefresh);
     assert.ok(await changedMetric.isVisible());
     assert.equal(await changedMetric.locator("dd").innerText(), "1");
     assert.ok(await report.getByRole("table", { name: "Принятые записи" }).isVisible());

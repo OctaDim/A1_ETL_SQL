@@ -86,7 +86,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
   const mayRead = can(user, "partner.read") || Boolean(partnerId && can(user, "reports.read_all"));
   const files = useOperation<FileRow[]>("partner-files", {
     ...apiDateRange(range), limit: String(PAGE_SIZE), offset: String(offset),
-  }, { partnerId, revision, enabled: mayRead });
+  }, { partnerId, revision, enabled: mayRead, keepDataOnRefresh: true });
 
   return <div className="workspace-grid">
     <ErrorNotice error={partners.error} />
@@ -216,7 +216,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
     ...(view === "files" && { order: "newest" }),
   };
   const report = useOperation<ReportRow[]>(views[view].operation, params,
-    { partnerId, enabled: active && Boolean(partnerId), revision });
+    { partnerId, enabled: active && Boolean(partnerId), revision, keepDataOnRefresh: true });
   const latest = view === "files" ? (report.value?.data as FileRow[] | undefined)?.[0]?.file_id : undefined;
   const selected = selection === undefined ? latest ?? null : selection;
 
@@ -225,7 +225,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
       <div className="surface-head"><h2>Отчёты по файлам партнёров</h2><div className="actions">
         <Timing milliseconds={report.value?.db_elapsed_ms} />
         <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
-          <Icon name="refresh" />Обновить
+          <Icon name="refresh" />Обновить список
         </button>
       </div></div>
       {partners.loading && <Notice>Загружаем список партнёров…</Notice>}
