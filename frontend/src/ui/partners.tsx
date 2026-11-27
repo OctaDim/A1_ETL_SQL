@@ -9,6 +9,7 @@ import { UploadForm } from "./partner-upload-form";
 import { useEndpoint, useOperation } from "./query";
 import { useDetailSelection } from "./use-detail-selection";
 import { useI18n } from "./i18n";
+import { ReportExportActions } from "./report-export-actions";
 import type { Locale, Translate } from "./translations";
 
 type SelectFile = (id: string, opener: HTMLButtonElement) => void;
@@ -67,6 +68,7 @@ export function Partners({ user, demo, active }: { user: User; demo: boolean; ac
           <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
             <Icon name="refresh" />{t("Обновить список")}
           </button>
+          <ReportExportActions scope={{ kind: "files", ...apiDateRange(range), partnerId }} />
         </div>
       </div>
       <DateFilter value={range} scope={{ report: "files", partnerId, revision }}
@@ -183,6 +185,8 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
         <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
           <Icon name="refresh" />{t("Обновить список")}
         </button>
+        {view === "files" && <ReportExportActions scope={{ kind: "files", ...apiDateRange(range), partnerId }}
+          disabled={!partnerId} />}
       </div></div>
       {partners.loading && <Notice>{t("Загружаем список партнёров…")}</Notice>}
       <ErrorNotice error={partners.error} />

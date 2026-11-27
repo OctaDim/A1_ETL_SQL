@@ -1,4 +1,4 @@
-import messages from "./messages.en.json";
+import messages from "./messages.en.json" with { type: "json" };
 
 export const LANGUAGE_COOKIE = "a1_locale";
 export const PAGE_DESCRIPTION = "Рабочий интерфейс партнёрских загрузок, ETL и API";

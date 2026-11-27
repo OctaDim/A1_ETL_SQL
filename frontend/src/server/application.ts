@@ -199,6 +199,13 @@ function exampleFor(id: string, operation: Operation, parameters: ApiParameter[]
     + "'" + JSON.stringify({ params, partnerId }) + "' " + url;
 }
 
+const cataloguePriority = ["calls-summary", "phones-best-installment", "usage-daily", "table-prefix-count"];
+
+function catalogueRank(id: string) {
+  const index = cataloguePriority.indexOf(id);
+  return index >= 0 ? index : cataloguePriority.length + (operations[id]?.health ? 0 : 1);
+}
+
 export function buildCatalogue(spec: OpenApi, user: User) {
   const paths = { ...spec.paths };
   for (const operation of Object.values(operations).filter(({ health }) => health)) {
@@ -260,10 +267,7 @@ export function buildCatalogue(spec: OpenApi, user: User) {
         };
       })
   ).filter(({ id, allowed }) => allowed || (!user.partnerId && id.startsWith("openapi-")))
-    .sort((left, right) => {
-      const rank = (id: string) => id === "calls-summary" ? 0 : operations[id]?.health ? 1 : 2;
-      return rank(left.id) - rank(right.id);
-    });
+    .sort((left, right) => catalogueRank(left.id) - catalogueRank(right.id));
 }
 
 export async function applicationCatalogue(request: Request) {
@@ -493,6 +497,42 @@ const apiErrors: Record<number, string> = {
   503: "API временно недоступен.",
 };
 
+async function readApplicationResponse(response: Response, partner?: string) {
+  if (!response.ok) {
+    await response.body?.cancel();
+    const message = apiErrors[response.status];
+    throw message ? new HttpError(response.status, message) : serviceFailure();
+  }
+  if (partner && response.headers.get("x-a1-partner") !== partner) {
+    await response.body?.cancel();
+    throw serviceFailure();
+  }
+  const payload: unknown = await response.json().catch(() => { throw serviceFailure(); });
+  if (!isRecord(payload) || !Object.hasOwn(payload, "data")) throw serviceFailure();
+  return payload;
+}
+
+type ExportRead = "partner-files" | "partner-file" | "partner-file-report" | "partner-file-records";
+
+export function partnerExportReader(user: User, selected?: string) {
+  const config = getConfig();
+  if (!permits("read", user)) throw new HttpError(403, "Недостаточно прав для выполнения запроса.");
+  const scope = partnerSelection(config, user, "read", selected);
+  if (!scope) throw serviceFailure();
+  return {
+    partner: scope.partner,
+    async read<T>(id: ExportRead, params: Record<string, string>): Promise<T> {
+      const { path } = operations[id];
+      const schema = (await openApi(config)).paths[path]?.get;
+      if (!schema) throw serviceFailure();
+      const response = await requestApplication(config, prepareParameters(path, schema.parameters ?? [], params), {
+        headers: partnerHeaders(scope.partner, scope.token),
+      });
+      return (await readApplicationResponse(response, scope.partner)).data as T;
+    },
+  };
+}
+
 export async function applicationOperation(request: Request, id: string) {
   if (!Object.hasOwn(operations, id)) throw new HttpError(404, "Операция недоступна.");
   const operation = operations[id];
@@ -534,16 +574,5 @@ export async function applicationOperation(request: Request, id: string) {
   if (stream) body = relayUpload(request, headers);
   const init = { method: operation.method, headers, body, ...(stream ? { duplex: "half" } : {}) };
   const response = await requestApplication(config, path, init);
-  if (!response.ok) {
-    await response.body?.cancel();
-    const message = apiErrors[response.status];
-    throw message ? new HttpError(response.status, message) : serviceFailure();
-  }
-  if (scope && response.headers.get("x-a1-partner") !== scope.partner) {
-    await response.body?.cancel();
-    throw serviceFailure();
-  }
-  const payload: unknown = await response.json().catch(() => { throw serviceFailure(); });
-  if (!isRecord(payload) || !Object.hasOwn(payload, "data")) throw serviceFailure();
-  return json(payload, response.status);
+  return json(await readApplicationResponse(response, scope?.partner), response.status);
 }

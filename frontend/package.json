@@ -16,11 +16,15 @@
   },
   "dependencies": {
     "next": "16.4.6",
+    "nodemailer": "10.6.1",
+    "pdfmake": "0.2.20",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
+    "@types/nodemailer": "8.0.2",
+    "@types/pdfmake": "0.2.13",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "playwright": "1.65.1",

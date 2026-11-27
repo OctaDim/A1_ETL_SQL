@@ -14,10 +14,11 @@ const partnerPattern = /^[a-zA-Z0-9_-]{1,64}$/;
 const tokenPattern = /^[A-Za-z0-9._~+\/-]{16,256}={0,2}$/;
 
 export type User = { login: string; partnerId?: string; permissions: Permission[] };
-type Account = User & { passwordHash: string };
+type Account = User & { passwordHash: string; email?: string };
 type ServiceAccount = { username: string; password: string };
-type Partner = { readToken: string; uploadToken?: string };
-type DemoAccount = { login: string; password: string; description: string };
+type Partner = { readToken: string; uploadToken?: string; reportEmail?: string };
+type DemoAccount = { login: string; password: string; description: string; email?: string };
+type Smtp = { host: string; port: number; from: string; security: "starttls" | "implicit" | "none"; auth?: { user: string; pass: string } };
 export const serviceTargets = ["airflow", "dag", "swagger", "redoc"] as const;
 export type ServiceTarget = typeof serviceTargets[number];
 type AccessPolicy = {
@@ -38,10 +39,36 @@ export type Config = {
   users: Map<string, Account>;
   partners: Record<string, Partner>;
   airflow: { read: ServiceAccount; trigger: ServiceAccount };
+  smtp?: Smtp;
 };
 
 function invalid(name: string): never {
   throw new HttpError(503, `Проверьте серверную настройку ${name}.`);
+}
+
+function optionalEmail(value: unknown, name: string): string | undefined {
+  if (value == null || value === "") return undefined;
+  if (typeof value !== "string" || value.length > 254 ||
+      !/^[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(value)) {
+    return invalid(name);
+  }
+  return value;
+}
+
+function smtpSettings(value: unknown, mode: Config["mode"]): Smtp | undefined {
+  if (value == null) return undefined;
+  if (!record(value) || typeof value.host !== "string" || !/^[A-Za-z0-9.-]{1,253}$/.test(value.host) ||
+      typeof value.port !== "number" || !Number.isInteger(value.port) || value.port < 1 || value.port > 65535) {
+    return invalid("smtp");
+  }
+  const security = value.security ?? "starttls";
+  if (security !== "starttls" && security !== "implicit" &&
+      !(security === "none" && mode !== "remote" && value.host === "127.0.0.1")) return invalid("smtp.security");
+  const from = optionalEmail(value.from, "smtp.from") ?? invalid("smtp.from");
+  const auth = value.auth;
+  if (auth !== undefined && (!record(auth) || typeof auth.user !== "string" || !auth.user ||
+      typeof auth.pass !== "string" || !auth.pass || security === "none")) return invalid("smtp.auth");
+  return { host: value.host, port: value.port, from, security, auth: auth as Smtp["auth"] };
 }
 
 function setting(name: string): string {
@@ -109,6 +136,7 @@ function accounts(values: unknown, partners: Config["partners"]): Map<string, Ac
     }
     result.set(value.login, {
       login: value.login, passwordHash: value.passwordHash, permissions: rights,
+      email: optionalEmail(value.email, "users.email"),
       ...(typeof value.partnerId === "string" ? { partnerId: value.partnerId } : {}),
     });
   }
@@ -128,7 +156,10 @@ function partnerTokens(values: unknown): Config["partners"] {
           tokens.has(value.uploadToken)) return invalid("partners");
       tokens.add(value.uploadToken);
     }
-    result[id] = { readToken: value.readToken, uploadToken: value.uploadToken as string | undefined };
+    result[id] = {
+      readToken: value.readToken, uploadToken: value.uploadToken as string | undefined,
+      reportEmail: optionalEmail(value.reportEmail, "partners.reportEmail"),
+    };
   }
   return result;
 }
@@ -190,6 +221,7 @@ export function getConfig(): Config {
   config = {
     mode, origin: publicUrl.origin, apiBase, airflowApiBase, partners, airflow, access,
     users: accounts(data.users, partners),
+    smtp: smtpSettings(data.smtp, mode),
     links: {
       ...(visible.airflow.visible && { airflow: url("AIRFLOW_UI_URL", mode).href }),
       ...(visible.dag.visible && { dag: url("AIRFLOW_DAG_URL", mode).href }),
@@ -225,5 +257,7 @@ export function demoAccounts(request: Request): { frontend: DemoAccount[]; airfl
       return { login: entry.login, password: entry.password, description: entry.description };
     });
   }
-  return { frontend: entries(data.frontend), airflow: entries(data.airflow) };
+  return { frontend: entries(data.frontend).map((entry) => ({
+    ...entry, email: getConfig().users.get(entry.login)?.email,
+  })), airflow: entries(data.airflow) };
 }

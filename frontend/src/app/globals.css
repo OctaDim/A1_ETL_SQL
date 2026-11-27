@@ -370,10 +370,7 @@ th { background: var(--canvas); color: var(--muted); font-size: .76rem; white-sp
 td { border-block-start: 1px solid var(--border); }
 tbody tr:hover { background: #f7faf9; }
 tbody tr[data-selected="true"] { background: var(--blue-wash); }
-tbody tr.airflow-run-manual { background: var(--amber-wash); }
-tbody tr.airflow-run-manual:hover { background: #ffebc6; }
-tbody tr.airflow-run-manual[data-selected="true"] { background: #ffe2b1; }
-tbody tr.airflow-run-manual[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--amber); }
+tbody tr.airflow-run-row:not([data-selected="true"]):hover { background: transparent; }
 .run-mode {
   display: inline-grid;
   place-items: center;
@@ -385,7 +382,7 @@ tbody tr.airflow-run-manual[data-selected="true"] td:first-child { box-shadow: i
   color: var(--blue);
 }
 .run-mode svg { inline-size: 1.375rem; block-size: 1.375rem; }
-.airflow-run-manual .run-mode { background: var(--surface); color: var(--amber); }
+.run-mode[data-mode="manual"] { background: var(--surface); color: var(--amber); }
 td.numeric, th.numeric { text-align: end; font-variant-numeric: tabular-nums; }
 td .id { min-width: 7rem; max-width: 18rem; }
 td .file-link { min-inline-size: 10rem; }

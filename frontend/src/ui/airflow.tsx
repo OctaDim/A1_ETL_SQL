@@ -45,7 +45,7 @@ function RunMode({ type }: { type: Run["runType"] }) {
   if (type !== "manual" && type !== "scheduled") return "—";
   const manual = type === "manual";
   const title = manual ? t("Ручной запуск") : t("Запуск по расписанию");
-  return <span className="run-mode" title={title}>
+  return <span className="run-mode" data-mode={type} title={title}>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
       strokeLinecap="round" strokeLinejoin="round">
       {manual
@@ -131,7 +131,7 @@ export function AirflowPanel({ active, read, trigger }: {
         <ErrorNotice error={history.error} onRetry={refreshHistory} />
         {history.value && <>
           <Table label={t("История запусков Airflow")} rows={history.value.runs} rowKey={(row) => row.id}
-            rowClassName={(row) => row.runType === "manual" ? "airflow-run-manual" : undefined}
+            rowClassName={() => "airflow-run-row"}
             selectedKey={selected ?? undefined} empty={range ? t("За выбранный период запусков нет.") : t("Запусков пока нет.")}
             columns={[
               { label: t("ID запуска"), cell: (row) => (

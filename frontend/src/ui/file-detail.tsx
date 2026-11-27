@@ -5,6 +5,7 @@ import { BrowserError } from "./client";
 import { AttentionValue, ErrorNotice, Modal, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { useOperation } from "./query";
 import { useI18n } from "./i18n";
+import { ReportExportActions } from "./report-export-actions";
 import type { Locale, Translate } from "./translations";
 
 export const PAGE_SIZE = 20;
@@ -230,6 +231,8 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
       <div className="actions">
         <button type="button" className="button secondary small" onClick={retry}>{t("Обновить статус")}</button>
         <button type="button" className="button secondary small" onClick={onClose}>{t("Закрыть")}</button>
+        <ReportExportActions scope={{ kind: "file", fileId: id, partnerId, attemptId: attemptId ?? value?.latest_attempt ?? undefined }}
+          disabled={!value} />
       </div>
     </div>
     {detail.loading && <Notice>{t("Загружаем файл…")}</Notice>}

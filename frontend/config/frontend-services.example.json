@@ -4,6 +4,7 @@
       "login": "partner-user",
       "passwordHash": "<scrypt hash>",
       "partnerId": "supplier",
+      "email": "reports@example.invalid",
       "permissions": ["partner.read", "partner.upload"]
     },
     {
@@ -23,6 +24,7 @@
       "uploadToken": "<server-only API upload token bound to supplier>"
     }
   },
+  "smtp": null,
   "access": {
     "demoQuickSignIn": true,
     "serviceLinks": {

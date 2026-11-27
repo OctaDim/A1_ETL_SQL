@@ -276,6 +276,7 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
       empty={t("Данные для входа недоступны.")} columns={[
         { label: t("Роль"), cell: (row) => t(row.description) },
         { label: t("Логин"), cell: (row) => <code>{row.login}</code> },
+        { label: "E-mail", cell: (row) => row.email ?? "—" },
         { label: t("Действие"), cell: (row) => <button type="button" className="text-button"
           onClick={() => onChoose(row)}>{t("Войти")}</button> },
       ]} />

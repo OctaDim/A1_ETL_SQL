@@ -51,7 +51,9 @@ const listParameters: ApiParameter[] = [
 const spec = { paths: {
   "/health": { get: { responses: { "200": { description: "Success" } } } },
   "/api/v1/usage/files/daily": { get: {} },
+  "/api/v1/tables/prefix-count": { get: {} },
   "/api/v1/calls/summary": { post: {} },
+  "/api/v1/phones/best-installment": { get: {} },
   "/api/v1/partner/files": { get: { parameters: listParameters }, post: { responses: { "201": {} } } },
   "/future": { get: {}, patch: {} },
 } };
@@ -80,6 +82,8 @@ test("каталог начинается со сводки и показыва�
   for (const list of [staff, administrators]) {
     const summary = list[0];
     assert.equal(summary?.id, "calls-summary");
+    assert.deepEqual(list.slice(1, 4).map(({ id }) => id),
+      ["phones-best-installment", "usage-daily", "table-prefix-count"]);
     assert.equal(summary?.allowed, true);
     assert.equal(summary?.body, "file");
     assert.match(summary?.example ?? "", /session\.cookies/);

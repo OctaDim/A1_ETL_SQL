@@ -14,7 +14,7 @@ export type Session = {
   services: { target: ServiceTarget; requireCredentials: boolean; href?: string }[];
 };
 
-export type DemoAccount = { login: string; password: string; description: string };
+export type DemoAccount = { login: string; password: string; description: string; email?: string };
 export type PartnerChoices = { partners: string[]; uploadPartners?: string[] };
 
 export function partnerLabel(id: string | undefined, demo: boolean) {

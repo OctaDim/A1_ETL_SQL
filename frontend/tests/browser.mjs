@@ -35,6 +35,20 @@ function scrollAfterPaint(page) {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)))));
 }
 
+async function installSavePicker(page, cancel = false) {
+  await page.evaluate((cancelled) => {
+    window.a1SaveTest = { opened: false, saved: false };
+    window.showSaveFilePicker = async ({ suggestedName, types }) => {
+      Object.assign(window.a1SaveTest, { opened: true, suggestedName, types });
+      if (cancelled) throw new DOMException("Cancelled", "AbortError");
+      return { createWritable: async () => ({
+        write: async (blob) => { window.a1SaveTest.contents = await blob.text(); },
+        close: async () => { window.a1SaveTest.saved = true; },
+      }) };
+    };
+  }, cancel);
+}
+
 async function verifyFileListRefresh(page, button, visibleElements) {
   const filesUrl = (url) => url.pathname === bff + "app/partner-files";
   const { promise: pending, resolve: release } = Promise.withResolvers();
@@ -100,7 +114,7 @@ try {
   assert.equal(await demoTable.getByRole("button", { name: "Войти" }).count(), 4);
   assert.deepEqual(await demoTable.locator("tbody tr td:first-child").allTextContents(),
     ["Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр A1 (Тестовый)", "Партнёр A1 (Тестовый)"]);
-  assert.deepEqual(await demoTable.getByRole("columnheader").allTextContents(), ["Роль", "Логин", "Действие"]);
+  assert.deepEqual(await demoTable.getByRole("columnheader").allTextContents(), ["Роль", "Логин", "E-mail", "Действие"]);
   const demoText = await demoTable.innerText();
   assert.ok(Object.values(credentials).every((password) => !demoText.includes(password)));
   assert.equal(await page.getByRole("tab").evaluate((tab) => getComputedStyle(tab, "::before").content), "none");
@@ -191,6 +205,11 @@ try {
     await apiTab.click();
     await page.getByRole("heading", { name: "Сводка по CSV" }).waitFor();
     assert.match(await page.locator(".operation-item").first().innerText(), /Сводка по CSV/);
+    if (healthChecks.some(([, id]) => id === "health")) {
+      const titles = await page.locator(".operation-item strong").allTextContents();
+      assert.deepEqual(titles.slice(0, 4), ["Сводка по CSV", "Телефон с лучшей рассрочкой",
+        "Суточный отчёт по использованию", "Количество таблиц по префиксам"]);
+    }
     assert.equal(await page.locator('#panel-catalog input[type="file"][name="file"]').evaluate((input) => input.labels[0].textContent), "file");
     assert.equal(await page.getByText("Загрузить файл партнёра", { exact: true }).count(), Number(upload));
     for (const title of forbidden) assert.equal(await page.getByText(title, { exact: true }).count(), 0);
@@ -296,6 +315,40 @@ try {
   const [olderFile] = await files({ ...testPeriod, offset: "20", limit: "1", order: "newest" });
   await partnerPanel.getByRole("button", { name: "Далее", exact: true }).click();
   await firstListedFile.filter({ hasText: olderFile.filename }).waitFor();
+
+  stage = "CSV списка выгружает обе страницы, окно E-mail сообщает об отсутствующих настройках";
+  const exportCsv = partnerPanel.getByRole("button", { name: "CSV", exact: true });
+  assert.equal(await exportCsv.locator('svg[aria-hidden="true"]').count(), 1);
+  const exportCalls = [];
+  const trackExport = (request) => {
+    if (new URL(request.url()).pathname === bff + "report-export") exportCalls.push(request);
+  };
+  page.on("request", trackExport);
+  await installSavePicker(page, true);
+  await exportCsv.click();
+  await page.waitForFunction(() => window.a1SaveTest.opened);
+  assert.equal(exportCalls.length, 0);
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  await exportCsv.click();
+  const fallback = page.getByRole("dialog", { name: "Выбор места сохранения" });
+  await fallback.getByRole("button", { name: "Скачать", exact: true }).waitFor();
+  assert.equal(exportCalls.length, 0);
+  await fallback.getByRole("button", { name: "Отмена", exact: true }).click();
+  page.off("request", trackExport);
+
+  await installSavePicker(page);
+  await exportCsv.click();
+  await page.waitForFunction(() => window.a1SaveTest.saved);
+  const { contents: exportedFiles, suggestedName: csvName } = await page.evaluate(() => window.a1SaveTest);
+  assert.equal(csvName, `partner-files-${startDay}-${endDay}.csv`);
+  assert.match(exportedFiles, /Партнёр.+ID файла/);
+  assert.ok(exportedFiles.includes(olderFile.file_id));
+  for (const { file_id } of preExisting) assert.ok(exportedFiles.includes(file_id));
+  await partnerPanel.getByRole("button", { name: "E-MAIL", exact: true }).click();
+  const emailDialog = page.getByRole("dialog", { name: "Отправка отчёта по E-mail" });
+  await emailDialog.getByText("Отправка невозможна. SMTP-сервер и e-mail партнёра не заданы в конфигурации.").waitFor();
+  await emailDialog.getByRole("button", { name: "Закрыть", exact: true }).click();
+  stage = "пакетная загрузка и статусы файлов";
 
   const blockedName = `rejected-${tag}.csv`;
   const invalidName = `unknown-format-${tag}.txt`;
@@ -669,6 +722,13 @@ try {
   stage = "обновление списка файлов сохраняет позицию прокрутки и открытый отчёт";
   const refreshFiles = page.locator("#panel-etl").getByRole("button", { name: "Обновить список", exact: true });
   await verifyFileListRefresh(page, refreshFiles, [latestFile, latestHeading]);
+  stage = "PDF выбранного отчёта скачивается из карточки файла";
+  await installSavePicker(page);
+  await report.getByRole("button", { name: "PDF", exact: true }).click();
+  await page.waitForFunction(() => window.a1SaveTest.saved);
+  const { contents: pdfContents, suggestedName: pdfName } = await page.evaluate(() => window.a1SaveTest);
+  assert.ok(pdfName.startsWith("partner-file-" + latest.file_id));
+  assert.ok(pdfContents.startsWith("%PDF-"));
   stage = "навигация по отчётам и таблица файлов";
   for (let click = 0; click < 2; click++) {
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -820,12 +880,14 @@ try {
   stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";
   const historyPath = (url) => url.pathname === bff + "airflow/runs";
   let scheduledId = "scheduled__test-" + tag;
+  const manualId = "manual__test-unselected-" + tag;
   await page.route(historyPath, async (route) => {
     const response = await route.fetch();
     const history = await response.json();
     const [latest, ...older] = history.runs;
     const scheduled = { ...latest, id: scheduledId, runType: "scheduled" };
-    await route.fulfill({ response, json: { runs: [latest, scheduled, ...older], total: history.total + 1 } });
+    const manual = { ...latest, id: manualId, runType: "manual" };
+    await route.fulfill({ response, json: { runs: [latest, scheduled, manual, ...older], total: history.total + 2 } });
   });
   const scrollBefore = await page.evaluate(() => window.scrollY);
   await airflowsButton.click();
@@ -846,9 +908,11 @@ try {
     const { height } = await row.boundingBox();
     assert.ok(height >= 40 && height <= 48);
   }
-  assert.ok(await selectedRun.evaluate((row) => row.classList.contains("airflow-run-manual")));
-  assert.notEqual(await selectedRun.evaluate((row) => getComputedStyle(row).backgroundColor),
-    await scheduledRun.evaluate((row) => getComputedStyle(row).backgroundColor));
+  const background = (row) => row.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const unselectedManual = runHistory.getByRole("row").filter({ hasText: manualId });
+  assert.equal(await background(scheduledRun), "rgba(0, 0, 0, 0)");
+  assert.equal(await background(unselectedManual), await background(scheduledRun));
+  assert.notEqual(await background(selectedRun), await background(scheduledRun));
   const runDetail = page.getByRole("region", { name: "Сведения о запуске" });
   await runDetail.getByText(runId, { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.scrollY), scrollBefore);
