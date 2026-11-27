@@ -34,6 +34,30 @@ function scrollAfterPaint(page) {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)))));
 }
 
+async function verifyFileListRefresh(page, button, visibleElements) {
+  const filesUrl = (url) => url.pathname === bff + "app/partner-files";
+  const { promise: pending, resolve: release } = Promise.withResolvers();
+  await page.route(filesUrl, async (route) => {
+    await pending;
+    await route.continue();
+  }, { times: 1 });
+  await button.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  const beforeRefresh = await page.evaluate(() => window.scrollY);
+  assert.ok(beforeRefresh > 0);
+  const started = page.waitForRequest((request) => filesUrl(new URL(request.url())));
+  const refreshed = page.waitForResponse((response) => filesUrl(new URL(response.url())));
+  try {
+    await button.click();
+    await started;
+    assert.equal(await scrollAfterPaint(page), beforeRefresh);
+    for (const element of visibleElements) assert.ok(await element.isVisible());
+  } finally {
+    release();
+  }
+  assert.equal((await refreshed).status(), 200);
+  assert.equal(await scrollAfterPaint(page), beforeRefresh);
+}
+
 let browser;
 try {
   browser = await chromium.launch();
@@ -225,8 +249,8 @@ try {
   assert.equal(await rejectedRequest.locator(".attention-error").innerText(), "HTTP 422");
   assert.equal((await files()).filter(({ filename }) => /^demo-partner-111-\d{2}\.csv$/.test(filename)).length, 15);
   assert.equal((await csvCheck()).status(), 200);
-  await page.getByRole("tab", { name: "Партнёры A1", exact: true }).click();
-  await page.getByRole("heading", { name: "Партнёры A1", level: 1, exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
+  await page.getByRole("heading", { name: "Партнёры", level: 1, exact: true }).waitFor();
   await page.getByLabel("Файл для ETL").setInputFiles(file);
   const intake = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/api/bff/app/partner-upload"));
@@ -262,7 +286,7 @@ try {
   let partial;
   for (let attempt = 0; attempt < 20 && !partial; attempt++) {
     const listed = await page.request.post(bff + "app/partner-files", {
-      headers, data: { params: { from: "2026-01-01", to: "2099-01-01", limit: "100" } },
+      headers, data: { params: { from: "2026-01-01", to: "2099-01-01", order: "newest", limit: "100" } },
     });
     assert.equal(listed.status(), 200);
     partial = (await listed.json()).data.find(({ filename }) => filename === partialName);
@@ -365,7 +389,7 @@ try {
   assert.equal(await page.locator('label:has(input[type="file"][name="body"]) code').innerText(), "body");
   assert.equal((await uploadTo()).status(), 422);
   assert.equal((await uploadTo("unknown-partner")).status(), 422);
-  await page.getByRole("tab", { name: "Партнёры A1", exact: true }).click();
+  await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
   const adminUpload = page.getByRole("button", { name: "Загрузить файл", exact: true });
   assert.equal(await adminUpload.isDisabled(), true);
   const uploadPicker = page.getByLabel("Партнёр для загрузки");
@@ -425,28 +449,7 @@ try {
   assert.equal(await latestHeading.evaluate((heading) => document.activeElement === heading), false);
   stage = "обновление списка файлов сохраняет позицию прокрутки и открытый отчёт";
   const refreshFiles = page.locator("#panel-etl").getByRole("button", { name: "Обновить список", exact: true });
-  const filesUrl = (url) => url.pathname === bff + "app/partner-files";
-  const { promise: filesGate, resolve: releaseFiles } = Promise.withResolvers();
-  await page.route(filesUrl, async (route) => {
-    await filesGate;
-    await route.continue();
-  }, { times: 1 });
-  await refreshFiles.evaluate((button) => button.scrollIntoView({ block: "start" }));
-  const beforeFiles = await page.evaluate(() => window.scrollY);
-  assert.ok(beforeFiles > 0);
-  const filesStarted = page.waitForRequest((request) => filesUrl(new URL(request.url())));
-  const filesRefreshed = page.waitForResponse((response) => filesUrl(new URL(response.url())));
-  try {
-    await refreshFiles.click();
-    await filesStarted;
-    assert.equal(await scrollAfterPaint(page), beforeFiles);
-    assert.ok(await latestFile.isVisible());
-    assert.ok(await latestHeading.isVisible());
-  } finally {
-    releaseFiles();
-  }
-  assert.equal((await filesRefreshed).status(), 200);
-  assert.equal(await scrollAfterPaint(page), beforeFiles);
+  await verifyFileListRefresh(page, refreshFiles, [latestFile, latestHeading]);
   stage = "навигация по отчётам и таблица файлов";
   for (let click = 0; click < 2; click++) {
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -692,6 +695,9 @@ try {
   });
   assert.equal(partialQuality.status(), 200);
   assert.equal((await partialQuality.json()).data.accepted, 1);
+  stage = "обновление списка загрузок партнёра сохраняет позицию прокрутки и открытый отчёт";
+  const refreshUploads = page.getByRole("button", { name: "Обновить список", exact: true });
+  await verifyFileListRefresh(page, refreshUploads, [uploadedFile, changedMetric]);
   stage = "обновление статуса сохраняет отчёт и позицию прокрутки";
   const reportPaths = ["partner-file", "partner-file-report", "partner-file-records"].map((operation) => bff + "app/" + operation);
   const matchReport = (url) => reportPaths.includes(url.pathname);
@@ -724,7 +730,6 @@ try {
   assert.equal(await unchangedMetric.getAttribute("class"), null);
   assert.equal(await page.evaluate(() => window.scrollY), beforeRefresh);
   await page.unroute(matchReport);
-  await page.getByRole("button", { name: "Обновить список", exact: true }).waitFor();
   stage = "предупреждение после завершения проверки прерванной загрузки";
   await login("specialist-a1");
   await brokenFile.click();
