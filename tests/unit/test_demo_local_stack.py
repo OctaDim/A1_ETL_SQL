@@ -215,6 +215,8 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
             index = int(row["filename"].rsplit("-", 1)[1].split(".")[0])
             reports[row["partner_id"]][index] = validate_calls(stream, partner=True).quality()
         assert row["upload_complete"] == 1
+    quality = [report for files in reports.values() for report in files.values()]
+    assert sum(report["rejected"] == 0 and report["file_error"] is None for report in quality) == 4
     for files in reports.values():
         assert files[1] == {"rows": 2, "accepted": 2, "rejected": 0, "reasons": {}, "file_error": None}
         assert files[2]["accepted"] == 1
@@ -229,6 +231,28 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
         assert files[7]["file_error"] == "invalid_header"
         assert files[8]["file_error"] == "truncated_row" and files[8]["accepted"] == 1
         assert set(files[8]["reasons"]) == {"invalid_csv_syntax", "invalid_utf8", "truncated_row"}
+
+
+def test_manual_csv_examples_have_four_valid_files_and_cover_all_error_codes():
+    from a1_service.calls import validate_calls
+    from scripts.generate_partner_csv import DESTINATION
+
+    reports = []
+    for path in sorted(DESTINATION.glob("*.csv")):
+        with path.open("rb") as stream:
+            reports.append(validate_calls(stream, partner=True).quality())
+    assert len(reports) == 10
+    valid = [report for report in reports if not report["rejected"] and not report["file_error"]]
+    assert len(valid) == 4
+    assert all(10 <= report["accepted"] <= 30 for report in valid)
+    reasons = {reason for report in reports for reason in report["reasons"]}
+    reasons.update(report["file_error"] for report in reports if report["file_error"])
+    assert reasons == {
+        "invalid_header", "truncated_row", "invalid_csv_syntax", "invalid_utf8", "invalid_column_count",
+        "missing_call_id", "invalid_call_id", "missing_subscriber_id", "invalid_subscriber_id", "invalid_start_time",
+        "missing_duration_sec", "negative_duration_sec", "invalid_duration_sec",
+        "missing_cost", "negative_cost", "invalid_cost", "invalid_status", "duplicate_call_id", "conflicting_call_id",
+    }
 
 
 def test_demo_reuses_its_credentials_and_reports_missing_inputs(demo_paths):
