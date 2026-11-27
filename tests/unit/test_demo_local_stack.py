@@ -215,32 +215,37 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
     for file_id, content in published.items():
         assert (tmp_path / file_id / "payload").read_bytes() == content
     reports = defaultdict(dict)
+    by_receipt = defaultdict(list)
     charge_files = defaultdict(dict)
     for file_id, row in receipts.items():
         with (tmp_path / file_id / "payload").open("rb") as stream:
             index = int(row["filename"].rsplit("-", 1)[1].split(".")[0])
             validation = validate_calls(stream, partner=True)
             reports[row["partner_id"]][index] = validation.quality()
+            by_receipt[row["partner_id"]].append((datetime.fromisoformat(row["received_at"]), index))
         if index in (1, 2):
             charge_files[row["partner_id"]][index] = (
                 row["received_at"], {call.call_id: call for call in validation.accepted},
             )
         summary = validation.summary()
-        if index in (7, 15):
+        file_count = 15 if row["partner_id"] == "local-demo" else 10
+        if index == 7:
             assert summary == []
         else:
-            assert len(summary) == (150 if index == 9 else 50)
+            assert len(summary) == (150 if index == file_count else 50)
             assert len({call.call_id for call in validation.accepted}) == len(validation.accepted)
             assert all(call.status == "completed" for call in validation.accepted)
             assert any(item["successful_calls"] == 2 and item["cost"] == Decimal("3.75") for item in summary)
-            if index not in (1, 9):
+            if index < file_count - 1:
                 assert validation.quality()["rejected"] > 0
         assert row["upload_complete"] == 1
     quality = [report for files in reports.values() for report in files.values()]
     assert sum(report["rejected"] == 0 and report["file_error"] is None for report in quality) == 4
-    for files in reports.values():
-        assert files[1] == {"rows": 55, "accepted": 55, "rejected": 0, "reasons": {}, "file_error": None}
-        assert files[9] == {"rows": 165, "accepted": 165, "rejected": 0, "reasons": {}, "file_error": None}
+    for partner_id, files in reports.items():
+        last = max(files)
+        assert [index for _, index in sorted(by_receipt[partner_id])[-2:]] == [last - 1, last]
+        assert files[last - 1] == {"rows": 55, "accepted": 55, "rejected": 0, "reasons": {}, "file_error": None}
+        assert files[last] == {"rows": 165, "accepted": 165, "rejected": 0, "reasons": {}, "file_error": None}
         assert files[2]["accepted"] == 56
         assert files[2]["reasons"] == {"missing_duration_sec": 1, "missing_cost": 1}
         assert files[3]["reasons"] == {"negative_duration_sec": 1, "negative_cost": 1}
@@ -265,20 +270,26 @@ def test_demo_csv_resumes_without_republishing_existing_files(tmp_path, monkeypa
             assert replace(correction[call_id], cost=Decimal("1.25")) == original[call_id]
 
 
-def test_manual_csv_examples_have_four_valid_files_and_cover_all_error_codes():
+def test_manual_csv_examples_have_one_valid_file_and_cover_validation_errors(tmp_path, monkeypatch):
     from a1_service.calls import validate_calls
-    from scripts.generate_partner_csv import DESTINATION
+    from scripts import generate_partner_csv
 
-    reports = []
-    for path in sorted(DESTINATION.glob("*.csv")):
+    files = sorted(generate_partner_csv.DESTINATION.glob("*.csv"))
+    monkeypatch.setattr(generate_partner_csv, "DESTINATION", tmp_path)
+    generate_partner_csv.main()
+    assert {path.name: path.read_bytes() for path in files} == {
+        path.name: path.read_bytes() for path in tmp_path.glob("*.csv")
+    }
+    reports = {}
+    for path in files:
         with path.open("rb") as stream:
-            reports.append(validate_calls(stream, partner=True).quality())
+            reports[path.name] = validate_calls(stream, partner=True).quality()
     assert len(reports) == 10
-    valid = [report for report in reports if not report["rejected"] and not report["file_error"]]
-    assert len(valid) == 4
-    assert all(10 <= report["accepted"] <= 30 for report in valid)
-    reasons = {reason for report in reports for reason in report["reasons"]}
-    reasons.update(report["file_error"] for report in reports if report["file_error"])
+    valid = [name for name, report in reports.items() if not report["rejected"] and not report["file_error"]]
+    assert valid == ["01-valid-10.csv"]
+    assert reports[valid[0]]["accepted"] == 10
+    reasons = {reason for report in reports.values() for reason in report["reasons"]}
+    reasons.update(report["file_error"] for report in reports.values() if report["file_error"])
     assert reasons == {
         "invalid_header", "truncated_row", "invalid_csv_syntax", "invalid_utf8", "invalid_column_count",
         "missing_call_id", "invalid_call_id", "missing_subscriber_id", "invalid_subscriber_id", "invalid_start_time",

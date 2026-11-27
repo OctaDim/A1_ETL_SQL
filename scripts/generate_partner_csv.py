@@ -29,8 +29,18 @@ def write_csv(name, rows, columns=COLUMNS, *, errors="strict"):
 def main():
     DESTINATION.mkdir(parents=True, exist_ok=True)
     write_csv("01-valid-10.csv", records("valid", 10))
-    for number, count in enumerate((15, 20, 30), start=6):
-        write_csv(f"{number:02}-valid-{count}.csv", records(f"valid-{count}", count))
+
+    missing_duration = records("missing-duration", 15)
+    missing_duration[4][3] = ""
+    write_csv("06-missing-duration-15.csv", missing_duration)
+
+    negative_cost = records("negative-cost", 20)
+    negative_cost[9][4] = "-0.50"
+    write_csv("07-negative-cost-20.csv", negative_cost)
+
+    invalid_status = records("invalid-status", 30)
+    invalid_status[14][5] = "unknown"
+    write_csv("08-invalid-status-30.csv", invalid_status)
 
     missing = records("missing", 15)
     missing[1][3] = ""

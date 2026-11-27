@@ -23,11 +23,18 @@ def fixture_scenario(index):
     return (index - 1) % 8
 
 
+def is_clean_fixture(login, index):
+    return index > FILE_COUNTS[login] - 2
+
+
 def fixture_stem(login, index):
     scenario = fixture_scenario(index)
-    if index == CORRECTION_INDEX:
+    if is_clean_fixture(login, index):
+        kind = "-clean"
+    elif index == CORRECTION_INDEX:
         kind = "-mixed-correction"
     elif scenario == 0:
+        # Keep the deterministic identity of earlier fixtures already on the stand.
         kind = "-multi"
     elif scenario == 6:
         kind = ""
@@ -39,7 +46,8 @@ def fixture_stem(login, index):
 def csv_fixture(login, index, received, *, original_received=None):
     date = received.replace(tzinfo=UTC).astimezone(MINSK).date()
     call = fixture_stem(login, index)
-    scenario = fixture_scenario(index)
+    clean = is_clean_fixture(login, index)
+    scenario = 0 if clean else fixture_scenario(index) or 1
     subscriber = f"demo-{login}-subscriber-001"
     if scenario == 6:
         subscriber = f"demo-{login}-subscriber-{(index - 1) % 3 + 1}"
@@ -53,7 +61,7 @@ def csv_fixture(login, index, received, *, original_received=None):
     if scenario == 6:
         return (header.replace("duration_sec", "duration_seconds") + valid).encode("ascii")
 
-    subscriber_count = 150 if scenario == 0 and (index - 1) % 16 else 50
+    subscriber_count = 150 if index == FILE_COUNTS[login] else 50
     original_date = (original_received or received).replace(tzinfo=UTC).astimezone(MINSK).date()
     original_stem = fixture_stem(login, ORIGINAL_INDEX)
     rows = [header]
@@ -88,7 +96,7 @@ def csv_fixture(login, index, received, *, original_received=None):
     return "".join(rows).encode("utf-8", errors="surrogateescape")
 
 
-def demo_receipt(inbox, login, index, *, original_received=None):
+def demo_receipt(inbox, login, index, *, original_received=None, previous_received=None):
     filename = fixture_stem(login, index) + ".csv"
     partner_id = PARTNER_USERS[login]
     file_id = uuid5(NAMESPACE_URL, f"a1-etl-sql/demo/{partner_id}/{filename}").hex
@@ -101,8 +109,8 @@ def demo_receipt(inbox, login, index, *, original_received=None):
         return saved
 
     received = utc_now()
-    if index == CORRECTION_INDEX and original_received is not None:
-        received = max(received, original_received + timedelta(microseconds=1))
+    if previous_received is not None:
+        received = max(received, previous_received + timedelta(microseconds=1))
     with TemporaryDirectory(prefix=".demo-fixture-", dir=inbox) as directory:
         staging = Path(directory)
         payload = staging / "payload"
@@ -116,8 +124,12 @@ def seed(inbox, pool):
         original = demo_receipt(inbox, login, ORIGINAL_INDEX)
         register(pool, original)
         original_received = datetime.fromisoformat(original["received_at"])
+        previous_received = original_received
         for index in range(ORIGINAL_INDEX + 1, count + 1):
-            register(pool, demo_receipt(inbox, login, index, original_received=original_received))
+            receipt = demo_receipt(inbox, login, index, original_received=original_received,
+                                   previous_received=previous_received)
+            register(pool, receipt)
+            previous_received = max(previous_received, datetime.fromisoformat(receipt["received_at"]))
 
 
 if __name__ == "__main__":
