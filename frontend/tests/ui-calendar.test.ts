@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { apiDateRange, calendarMonth, defaultReportDateRange, MAX_REPORT_END, monthStart, moveMonth } from "../src/ui/calendar.ts";
+import { apiDateRange, calendarMonth, defaultReportDateRange, MAX_REPORT_END, minskDayStart, monthStart, moveMonth } from "../src/ui/calendar.ts";
 
 test("the end of the default report window is today in Minsk", () => {
   const range = defaultReportDateRange(new Date("2026-11-25T21:30:00Z"));
@@ -28,6 +28,11 @@ test("a single report day ends at midnight of the following day in the API", () 
   ]) {
     assert.deepEqual(apiDateRange({ from: day, to: day }), { from: day, to: next });
   }
+});
+
+test("Airflow period boundaries use Minsk midnight and historical offsets", () => {
+  assert.equal(minskDayStart("2026-11-27"), "2026-11-26T21:00:00.000Z");
+  assert.equal(minskDayStart("2010-01-01"), "2009-12-31T22:00:00.000Z");
 });
 
 test("the calendar uses Monday-first weeks and exact exclusive month boundaries", () => {

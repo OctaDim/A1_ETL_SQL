@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { link, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { minskDay, minskDayStart, type DateRange } from "../ui/calendar.ts";
 import { getConfig, privateDirectory, type User } from "./config.ts";
 import { HttpError, record } from "./http.ts";
 
@@ -198,12 +199,54 @@ function intParam(value: string | null, fallback: number, min: number, max: numb
   return number;
 }
 
+function validDate(value: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+}
+
+function runPeriod(query: URLSearchParams): DateRange | undefined {
+  const from = query.get("from");
+  const to = query.get("to");
+  if (from === null && to === null) return;
+  if (!validDate(from) || !validDate(to) || from >= to) throw new HttpError(400, "Некорректный период запусков Airflow.");
+  return { from, to };
+}
+
+function runBounds(period?: DateRange): Record<string, string> {
+  return period ? { start_date_gte: minskDayStart(period.from), start_date_lt: minskDayStart(period.to) } : {};
+}
+
+async function fetchRuns(limit: number, offset: number, bounds: Record<string, string>) {
+  const params = new URLSearchParams({ ...bounds, limit: String(limit), offset: String(offset), order_by: "-run_after" });
+  const data = resultObject(await api(`${runRoute}?${params}`));
+  const runs = list(data.dag_runs).map(run);
+  return { runs, total: typeof data.total_entries === "number" ? data.total_entries : runs.length };
+}
+
 export async function listRuns(query: URLSearchParams) {
   const limit = intParam(query.get("limit"), 20, 1, 100);
   const offset = intParam(query.get("offset"), 0, 0, 1_000_000);
-  const data = resultObject(await api(`${runRoute}?limit=${limit}&offset=${offset}&order_by=-run_after`));
-  const runs = list(data.dag_runs).map(run);
-  return { runs, total: typeof data.total_entries === "number" ? data.total_entries : runs.length };
+  return fetchRuns(limit, offset, runBounds(runPeriod(query)));
+}
+
+export async function listRunDays(query: URLSearchParams) {
+  const period = runPeriod(query);
+  const dayCount = period ? (Date.parse(period.to) - Date.parse(period.from)) / 86_400_000 : 0;
+  if (!period || dayCount > 31) throw new HttpError(400, "Запросите дни с запусками в пределах одного месяца.");
+  const bounds = runBounds(period);
+  const days = new Set<string>();
+  const now = new Date();
+  for (let offset = 0; days.size < dayCount;) {
+    const { runs, total } = await fetchRuns(100, offset, bounds);
+    for (const item of runs) {
+      const day = minskDay(item.startDate ? new Date(item.startDate) : now);
+      if (day >= period.from && day < period.to) days.add(day);
+    }
+    offset += runs.length;
+    if (!runs.length || offset >= total) break;
+  }
+  return Array.from(days).sort();
 }
 
 export async function processingTime() {

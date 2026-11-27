@@ -1,10 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { calendarMonth, dayTitle, MAX_REPORT_END, minskDay, monthStart, monthTitle, moveMonth, TIME_ZONE, type DateRange } from "./calendar";
 import { Notice } from "./components";
-import { useOperation } from "./query";
+import { useEndpoint, useOperation } from "./query";
 
 export type CalendarReport = "files" | "attempts" | "calls" | "mart" | "history";
-export type CalendarScope = {
+export type CalendarScope = { report: "airflow"; revision?: number } | {
   report: CalendarReport;
   partnerId?: string;
   filters?: Record<string, string>;
@@ -39,10 +39,14 @@ export function DatePicker({ id, name, label, initial, max = "9999-12-31", requi
   const { dates, leading, to } = calendarMonth(month);
   const previous = moveMonth(month, -1);
   const next = moveMonth(month, 1);
-  const days = useOperation<string[]>("partner-available-days",
-    { ...scope?.filters, from: month, to, report: scope?.report ?? "" },
-    { partnerId: scope?.partnerId, enabled: open && scope !== undefined, revision: scope?.revision });
-  const available = new Set(days.value?.data);
+  const partnerScope = scope?.report === "airflow" ? undefined : scope;
+  const partnerDays = useOperation<string[]>("partner-available-days",
+    { ...partnerScope?.filters, from: month, to, report: partnerScope?.report ?? "" },
+    { partnerId: partnerScope?.partnerId, enabled: open && partnerScope !== undefined, revision: partnerScope?.revision });
+  const runDays = useEndpoint<string[]>("airflow/run-days?" + new URLSearchParams({ from: month, to }),
+    { enabled: open && scope?.report === "airflow", revision: scope?.revision });
+  const days = scope?.report === "airflow" ? runDays : partnerDays;
+  const available = new Set(scope?.report === "airflow" ? runDays.value : partnerDays.value?.data);
   const focusDay = dates.includes(activeDay) ? activeDay : dates[0];
   const today = minskDay();
 
@@ -120,9 +124,9 @@ export function DatePicker({ id, name, label, initial, max = "9999-12-31", requi
   </>;
 }
 
-export function DateFilter({ value, scope, onChange, children }: {
+export function DateFilter({ value, scope, onChange, hint, children }: {
   value: DateRange; scope: CalendarScope;
-  onChange: (next: DateRange, data: FormData) => void; children?: ReactNode;
+  onChange: (next: DateRange, data: FormData) => void; hint?: string; children?: ReactNode;
 }) {
   const id = useId();
   const [error, setError] = useState("");
@@ -153,7 +157,7 @@ export function DateFilter({ value, scope, onChange, children }: {
       {children}
       <button className="button secondary" type="submit">Применить</button>
     </form>
-    <p className="hint" id={id}>{TIME_ZONE} · Обе даты входят в период.</p>
+    <p className="hint" id={id}>{TIME_ZONE} · {hint ?? "Обе даты входят в период."}</p>
     {error && <Notice tone="error">{error}</Notice>}
   </div>;
 }

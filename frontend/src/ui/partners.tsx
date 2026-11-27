@@ -247,10 +247,13 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
           }}>
             {partners.value?.partners.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>
-          <div className="actions" role="group" aria-label="Отчёт">
-            {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
-              aria-pressed={item === view} onClick={() => selectReport(item)}>{views[item].title}</button>)}
-          </div>
+          <fieldset className="report-choices">
+            <legend>Вид отчёта</legend>
+            <div className="actions">
+              {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
+                aria-pressed={item === view} onClick={() => selectReport(item)}>{views[item].title}</button>)}
+            </div>
+          </fieldset>
         </div>
         <DateFilter key={view} value={range} scope={{
           report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,

@@ -1,7 +1,8 @@
 import { Fragment, useState, type FormEvent, type Ref } from "react";
-import { formatTime, TIME_ZONE } from "./calendar";
+import { apiDateRange, formatTime, TIME_ZONE, type DateRange } from "./calendar";
 import { postJson, requestJson } from "./client";
 import { AttentionValue, ErrorNotice, Icon, Modal, Notice, Pager, Status, Table, statusAttention, type AttentionTone } from "./components";
+import { DateFilter } from "./date-picker";
 import { PAGE_SIZE } from "./file-detail";
 import { useEndpoint } from "./query";
 import { useDetailSelection } from "./use-detail-selection";
@@ -58,17 +59,27 @@ export function AirflowPanel({ active, read, trigger }: {
   const { selection, setSelection, headingRef, close } = useDetailSelection();
   const [created, setCreated] = useState<Run>();
   const [offset, setOffset] = useState(0);
+  const [range, setRange] = useState<DateRange>();
   const [revision, setRevision] = useState(0);
   const [confirm, setConfirm] = useState(false);
   const [confirmation, setConfirmation] = useState<string>();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<Error>();
-  const historyPath = "airflow/runs?limit=" + PAGE_SIZE + "&offset=" + offset;
+  const historyParams = new URLSearchParams({
+    limit: String(PAGE_SIZE), offset: String(offset), ...(range && apiDateRange(range)),
+  });
+  const historyPath = "airflow/runs?" + historyParams;
   const history = useEndpoint<{ runs: Run[]; total: number }>(historyPath, {
     enabled: active && read, pollMs: 6000, revision, keepDataOnRefresh: true,
   });
   const selected = selection === undefined ? history.value?.runs[0]?.id : selection;
   const refreshHistory = () => setRevision((value) => value + 1);
+
+  function changePeriod(next?: DateRange) {
+    setRange(next);
+    setOffset(0);
+    setSelection(undefined);
+  }
 
   async function start() {
     if (running) return;
@@ -105,12 +116,19 @@ export function AirflowPanel({ active, read, trigger }: {
           onClick={(event) => setSelection(created.id, event.currentTarget)}>Открыть статус</button>
       </Notice>}
       {read && <div>
+        <DateFilter key={range ? "period" : "all"} value={range ?? { from: "", to: "" }}
+          scope={{ report: "airflow", revision }} onChange={changePeriod}
+          hint="По времени начала запуска. Обе даты входят в период.">
+          {range && <button className="button secondary" type="button" onClick={() => changePeriod()}>
+            За всё время
+          </button>}
+        </DateFilter>
         {history.loading && <Notice>Загружаем историю запусков…</Notice>}
         <ErrorNotice error={history.error} onRetry={refreshHistory} />
         {history.value && <>
           <Table label="История запусков Airflow" rows={history.value.runs} rowKey={(row) => row.id}
             rowClassName={(row) => row.runType === "manual" ? "airflow-run-manual" : undefined}
-            selectedKey={selected ?? undefined} empty="Запусков пока нет."
+            selectedKey={selected ?? undefined} empty={range ? "За выбранный период запусков нет." : "Запусков пока нет."}
             columns={[
               { label: "ID запуска", cell: (row) => (
                 <button type="button" className="text-button id" aria-pressed={selected === row.id}

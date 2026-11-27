@@ -306,6 +306,7 @@ try {
   assert.equal((await files()).filter(({ filename }) => /^demo-partner-333-\d{2}\.csv$/.test(filename)).length, 10);
   const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
   assert.equal(forbidden.status(), 403);
+  assert.equal((await page.request.get(bff + "airflow/run-days?from=2026-11-01&to=2026-12-01")).status(), 403);
   assert.equal((await page.request.get(bff + "airflow/schedule")).status(), 403);
   assert.equal((await openService("dag")).status(), 403);
   assert.equal((await page.request.patch(bff + "airflow/schedule", { headers, data: { time: "12:00" } })).status(), 403);
@@ -436,18 +437,19 @@ try {
   assert.equal(await reportsButton.getAttribute("aria-pressed"), "true");
   assert.equal(await reportsButton.locator('.icon[aria-hidden="true"]').innerText(), "▥");
   for (const field of ["from", "to"]) {
-    const date = page.locator(`#panel-etl input[type="date"][name="${field}"]`);
+    const date = page.locator(`#panel-etl input[type="date"][name="${field}"]:visible`);
     assert.ok(await date.evaluate((input) =>
       input.getBoundingClientRect().left > input.labels[0].getBoundingClientRect().right));
   }
   const partnerPicker = page.getByRole("combobox", { name: "Партнёр", exact: true });
   await partnerPicker.locator("option").nth(1).waitFor({ state: "attached" });
   assert.deepEqual(await partnerPicker.locator("option").allTextContents(), ["local-demo-a", "local-demo-b"]);
-  const reportChoices = page.getByRole("group", { name: "Отчёт", exact: true });
+  const reportChoices = page.getByRole("group", { name: "Вид отчёта", exact: true });
   const reportButtons = reportChoices.getByRole("button");
   assert.deepEqual(await reportButtons.allTextContents(), [
     "Файлы", "Попытки и качество", "Успешные записи", "Витрина начислений", "История корректировок",
   ]);
+  assert.ok((await reportChoices.locator("legend").boundingBox()).y < (await reportButtons.first().boundingBox()).y);
   assert.equal(await reportChoices.getByRole("button", { pressed: true }).innerText(), "Файлы");
   assert.ok(await reportButtons.evaluateAll((buttons) => {
     const positions = buttons.map((button) => button.getBoundingClientRect());
@@ -628,19 +630,51 @@ try {
   assert.deepEqual(await journal.locator(".attention-warning").allTextContents(), ["Airflow запланировал повтор шага."]);
   await page.unroute(logPreview);
 
+  stage = "период и подсветка дней с запусками Airflow";
+  const start = new Date((await (await page.request.get(runPath)).json()).startDate);
+  const runDay = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Minsk", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(start);
+  const nextDay = new Date(Date.parse(runDay) + 86_400_000).toISOString().slice(0, 10);
+  const runsFrom = airflowPanel.getByLabel("С", { exact: true });
+  const runsTo = airflowPanel.getByLabel("По", { exact: true });
+  await runsFrom.fill(runDay);
+  await runsFrom.click();
+  const runDayButton = datesDialog.locator(".calendar-day.has-data")
+    .getByText(String(Number(runDay.slice(-2))), { exact: true });
+  await runDayButton.click();
+  await runsTo.fill(runDay);
+  const filteredRuns = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return historyPath(url) && url.searchParams.get("from") === runDay && url.searchParams.get("to") === nextDay;
+  });
+  const applyRuns = airflowPanel.getByRole("button", { name: "Применить", exact: true });
+  await applyRuns.click();
+  const filtered = await filteredRuns;
+  assert.equal(filtered.status(), 200);
+  assert.ok((await filtered.json()).runs.some(({ id }) => id === runId));
+  await runButton.waitFor();
+  await runsFrom.fill("2000-01-01");
+  await runsTo.fill("2000-01-01");
+  await applyRuns.click();
+  await airflowPanel.getByText("За выбранный период запусков нет.", { exact: true }).waitFor();
+  await airflowPanel.getByRole("button", { name: "За всё время", exact: true }).click();
+  await runButton.waitFor();
+  assert.equal((await page.request.get(bff + "airflow/runs?from=2026-02-30&to=2026-03-02")).status(), 400);
+
   stage = "календарь успешных звонков учитывает введённый ID абонента";
   await sections.getByRole("button", { name: "Отчёты по файлам партнёров", exact: true }).click();
   await reportChoices.getByRole("button", { name: "Успешные записи", exact: true }).click();
   assert.equal(await reportChoices.getByRole("button", { pressed: true }).innerText(), "Успешные записи");
   await page.locator('input[name="reportFilter"]').fill(subscriber);
-  const callFrom = page.locator('#panel-etl input[name="from"]');
+  const callFrom = page.locator('#panel-etl input[name="from"]:visible');
   await callFrom.fill("2026-11-15");
   await callFrom.click();
   await datesDialog.locator(".calendar-day.has-data").first().waitFor();
   assert.deepEqual(await datesDialog.locator(".calendar-day.has-data").allTextContents(), ["1"]);
   await datesDialog.locator(".calendar-day.has-data").click();
   assert.equal(await callFrom.inputValue(), "2026-11-01");
-  const callTo = page.locator('#panel-etl input[name="to"]');
+  const callTo = page.locator('#panel-etl input[name="to"]:visible');
   assert.equal(await callTo.evaluate((input) => input.labels[0].textContent), "По");
   await callTo.fill("2026-11-15");
   await callTo.click();

@@ -25,6 +25,20 @@ function utcDate(day: string) {
   return new Date(day + "T00:00:00Z");
 }
 
+export function minskDayStart(day: string): string {
+  const midnight = utcDate(day).getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+  let lower = Math.max(Date.parse("0001-01-01T00:00:00Z"), midnight - dayMs);
+  let upper = midnight + dayMs;
+  // Locate the first instant of the local date using the IANA time zone.
+  while (lower < upper) {
+    const middle = Math.floor((lower + upper) / 2);
+    if (minskDay(new Date(middle)) < day) lower = middle + 1;
+    else upper = middle;
+  }
+  return new Date(lower).toISOString();
+}
+
 export function monthStart(day: string) {
   return ((/^\d{4}-\d{2}-\d{2}$/.test(day) ? day : minskDay()).slice(0, 7)) + "-01";
 }
