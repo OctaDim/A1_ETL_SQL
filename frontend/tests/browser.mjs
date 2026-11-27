@@ -1229,23 +1229,40 @@ try {
   const partialRate = partialRow.getByRole("cell").nth(shareIndex).locator(partialBadge);
   assert.equal((await partialRate.innerText()).replace(/\s/g, ""), "100%");
   const badgeStyle = (badge) => badge.evaluate((node) => {
-    const { backgroundColor, color, outlineColor, outlineStyle } = getComputedStyle(node);
-    return { backgroundColor, color, outlineColor, outlineStyle, dot: !!node.querySelector(".status-dot") };
+    const { backgroundColor, color, fontFamily, fontSize, fontWeight, borderTopWidth, outlineColor, outlineStyle } = getComputedStyle(node);
+    return { backgroundColor, color, fontFamily, fontSize, fontWeight, borderTopWidth, outlineColor, outlineStyle, dot: !!node.querySelector(".status-dot") };
   });
   const partialStyle = await badgeStyle(partialRow.locator(".file-status " + partialBadge));
-  assert.deepEqual(await badgeStyle(partialRate), partialStyle);
+  const { backgroundColor, color, fontFamily, fontSize, fontWeight, borderTopWidth, outlineStyle, dot } = await badgeStyle(partialRate);
+  assert.deepEqual({ backgroundColor, color, fontFamily, fontSize, fontWeight }, {
+    backgroundColor: partialStyle.backgroundColor, color: partialStyle.color, fontFamily: partialStyle.fontFamily,
+    fontSize: partialStyle.fontSize, fontWeight: partialStyle.fontWeight,
+  });
+  assert.equal(borderTopWidth, "0px");
+  assert.equal(outlineStyle, "none");
+  assert.equal(dot, false);
   await brokenFile.click();
   const completedWarning = report.getByText("Загрузка прервалась. Проверка полученной части завершена.", { exact: true });
   await completedWarning.waitFor();
   await report.locator(".detail-meta").getByText("Обработан частично", { exact: true }).waitFor();
   const partialCard = report.locator(".metrics > div").filter({ hasText: /^Прочитано\/Принято/ });
-  const partialCardRate = partialCard.locator(partialBadge);
+  const partialCardRate = partialCard.locator("dd");
   assert.equal((await partialCardRate.innerText()).replace(/\s/g, ""), "100%");
-  assert.deepEqual(await badgeStyle(partialCardRate), partialStyle);
-  assert.equal(await partialCard.evaluate((card) => card.classList.contains("metric-error")), false);
+  assert.equal(await partialCardRate.locator("*").count(), 0);
+  assert.deepEqual(await partialCard.evaluate((card) => {
+    const { backgroundColor, color, borderTopColor, borderTopStyle } = getComputedStyle(card);
+    return { backgroundColor, color, borderTopColor, borderTopStyle };
+  }), {
+    backgroundColor: partialStyle.backgroundColor,
+    color: partialStyle.color,
+    borderTopColor: partialStyle.outlineColor,
+    borderTopStyle: "solid",
+  });
   const refreshedFile = page.waitForResponse((response) => response.url().endsWith("/api/bff/app/partner-file"));
+  const refreshedReport = page.waitForResponse((response) => response.url().endsWith("/api/bff/app/partner-file-report"));
   await report.getByRole("button", { name: "Обновить статус" }).click();
   assert.equal((await refreshedFile).status(), 200);
+  assert.equal((await refreshedReport).status(), 200);
   await completedWarning.waitFor();
   await page.unroute(partialRates);
   stage = "каталог специалиста";

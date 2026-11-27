@@ -159,9 +159,9 @@ function FileReport({ id, attemptId, partnerId, revision }: {
       <dl className="metrics">
         <div><dt>{t("Прочитано строк")}</dt><dd>{result.rows_read}</dd></div>
         <div><dt>{t("Принято")}</dt><dd>{result.accepted}</dd></div>
-        <div className={rateTone === "error" ? "metric-error" : undefined}>
+        <div className={rateTone ? "metric-" + rateTone : undefined}>
           <dt>{t("Прочитано/Принято")}</dt>
-          <dd>{rateTone === "warning" ? <Status value="partial" label={rate} /> : rate}</dd>
+          <dd>{rate}</dd>
         </div>
         <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>{t("Отклонено")}</dt><dd>{result.rejected}</dd></div>
         <ChangeMetric label={t("Добавлено начислений")} count={result.added}

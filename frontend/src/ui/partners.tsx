@@ -29,7 +29,7 @@ function fileColumns(t: Translate, locale: Locale, onSelect: SelectFile, selecte
       const value = formatAcceptanceRate(accepted, rows_read, locale);
       const tone = acceptanceRateTone(accepted, rows_read, state);
       return tone === "warning"
-        ? <Status value="partial" label={value} />
+        ? <Status value="partial" label={value} decorated={false} />
         : <AttentionValue tone={tone}>{value}</AttentionValue>;
     } },
     { label: t("Размер, Б"), numeric: true, cell: (row) => row.byte_count },
