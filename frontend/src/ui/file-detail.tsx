@@ -70,20 +70,31 @@ export const callColumns: Column<CallRow>[] = [
 ];
 
 type Report = AttemptRow & {
+  added: number; corrected: number;
   subscriber_summary: Subscriber[]; rejections: Rejection[]; reasons: Record<string, number>;
 };
 
+type ChangeKind = "created" | "corrected";
 type ChargeValues = { cost: Money };
 type ChargeChange = {
-  line_number: number; call_id: string; changed_at: string; kind: "created" | "corrected";
+  line_number: number; call_id: string; changed_at: string; kind: ChangeKind;
   previous_values: ChargeValues | null; new_values: ChargeValues;
 };
 
-function FileChanges({ id, attemptId, partnerId }: { id: string; attemptId: number; partnerId?: string }) {
+function ChangeMetric({ label, count, show }: { label: string; count: number; show: () => void }) {
+  return <div className={count > 0 ? "metric-action metric-info" : "metric-action"}>
+    <dt><button type="button" className="metric-open" aria-haspopup="dialog" onClick={show}>{label}</button></dt>
+    <dd>{count}</dd>
+  </div>;
+}
+
+function FileChanges({ id, attemptId, partnerId, kind }: {
+  id: string; attemptId: number; partnerId?: string; kind: ChangeKind;
+}) {
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   const changes = useOperation<ChargeChange[]>("partner-file-history", {
-    file_id: id, attempt_id: String(attemptId), limit: String(PAGE_SIZE), offset: String(offset),
+    file_id: id, attempt_id: String(attemptId), kind, limit: String(PAGE_SIZE), offset: String(offset),
   }, { partnerId, revision });
 
   return <>
@@ -93,7 +104,7 @@ function FileChanges({ id, attemptId, partnerId }: { id: string; attemptId: numb
     {changes.value && <>
       <Timing milliseconds={changes.value.db_elapsed_ms} />
       <Table label="Изменения начислений" rows={changes.value.data} rowKey={(row) => row.line_number}
-        empty="В этой попытке начисления не менялись."
+        empty={kind === "created" ? "В этой попытке новых начислений нет." : "В этой попытке корректировок нет."}
         columns={[
           { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
           { label: "Операция", cell: (row) => row.kind === "created" ? "Добавлено" : "Скорректировано" },
@@ -117,7 +128,7 @@ function FileReport({ id, attemptId, partnerId, revision }: {
   const [summaryOffset, setSummaryOffset] = useState(0);
   const [rejectionOffset, setRejectionOffset] = useState(0);
   const [recordOffset, setRecordOffset] = useState(0);
-  const [changeAttempt, setChangeAttempt] = useState<number>();
+  const [changeSelection, setChangeSelection] = useState<{ attemptId: number; kind: ChangeKind }>();
   const base = { file_id: id, ...(attemptId === undefined ? {} : { attempt_id: String(attemptId) }) };
   const report = useOperation<Report>("partner-file-report", {
     ...base, limit: String(PAGE_SIZE), summary_offset: String(summaryOffset), rejection_offset: String(rejectionOffset),
@@ -138,10 +149,10 @@ function FileReport({ id, attemptId, partnerId, revision }: {
         <div><dt>Прочитано строк</dt><dd>{result.rows_read}</dd></div>
         <div><dt>Принято</dt><dd>{result.accepted}</dd></div>
         <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>Отклонено</dt><dd>{result.rejected}</dd></div>
-        <div className={result.changed > 0 ? "metric-action metric-info" : "metric-action"}>
-          <dt><button type="button" className="metric-open" aria-haspopup="dialog"
-            onClick={() => setChangeAttempt(result.attempt_id)}>Изменено начислений</button></dt><dd>{result.changed}</dd>
-        </div>
+        <ChangeMetric label="Добавлено начислений" count={result.added}
+          show={() => setChangeSelection({ attemptId: result.attempt_id, kind: "created" })} />
+        <ChangeMetric label="Скорректировано начислений" count={result.corrected}
+          show={() => setChangeSelection({ attemptId: result.attempt_id, kind: "corrected" })} />
       </dl>
       {result.file_error && <Notice tone="error"><strong>Ошибка файла</strong> {describeReason(result.file_error)}</Notice>}
       {result.duplicate_of && <Notice>Повтор файла <code>{result.duplicate_of}</code></Notice>}
@@ -181,11 +192,12 @@ function FileReport({ id, attemptId, partnerId, revision }: {
         empty="Принятых записей нет." />
       <Pager offset={recordOffset} size={PAGE_SIZE} count={records.value.data.length} onChange={setRecordOffset} />
     </>}
-    <Modal open={changeAttempt !== undefined} title="История изменений начислений" className="file-changes-dialog"
-      onClose={() => setChangeAttempt(undefined)}>
-      {changeAttempt !== undefined && <FileChanges id={id} attemptId={changeAttempt} partnerId={partnerId} />}
+    <Modal open={changeSelection !== undefined}
+      title={changeSelection?.kind === "corrected" ? "Скорректированные начисления" : "Добавленные начисления"}
+      className="file-changes-dialog" onClose={() => setChangeSelection(undefined)}>
+      {changeSelection && <FileChanges id={id} partnerId={partnerId} {...changeSelection} />}
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => setChangeAttempt(undefined)}>Закрыть</button>
+        <button type="button" className="button secondary" onClick={() => setChangeSelection(undefined)}>Закрыть</button>
       </div>
     </Modal>
   </div>;

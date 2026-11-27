@@ -186,7 +186,7 @@ function reportTable(view: View, rows: ReportRow[], onSelect: SelectFile, select
     case "history":
       return <Table label={label} rows={rows as HistoryRow[]} rowKey={(row) => row.id} columns={[
         { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
-        { label: "Начало", cell: (row) => formatTime(row.start_time) },
+        { label: "Дата звонка", cell: (row) => formatTime(row.start_time) },
         { label: "Дата изменения", cell: (row) => formatTime(row.edited ?? row.created) },
         { label: "Корректировка", cell: (row) => <details className="inline-details">
           <summary>Показать изменения</summary>
@@ -257,11 +257,11 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
         </div>
         <DateFilter key={view} value={range} scope={{
           report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,
-        }} onChange={(next, data) => {
+        }} hint={view === "history" ? "По дате изменения. Обе даты входят в период." : undefined} onChange={(next, data) => {
           setRange(next); setFilter(String(data.get("reportFilter") ?? "").trim());
           setOffset(0); setSelection(undefined);
         }}>
-          {field && <label>{field === "call_id" ? "ID вызова" : "ID абонента"}
+          {field && <label>{field === "call_id" ? "ID вызова (необязательно)" : "ID абонента"}
             <input type="search" name="reportFilter" value={draftFilter}
               onChange={(event) => setDraftFilter(event.target.value)} maxLength={128} />
           </label>}

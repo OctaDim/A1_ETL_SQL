@@ -73,10 +73,7 @@ FILE_RECORDS = """
     WHERE r.attempt_id = :attempt AND r.status = :status
     ORDER BY r.line_number
 """ + PAGINATION
-FILE_CHANGES = """
-    SELECT r.line_number, r.call_id, r.subscriber_id, r.start_time, r.duration_sec, r.cost, r.status,
-           COALESCE(a.duplicate_of, a.file_id) AS source_file, COALESCE(h.edited, c.created) AS changed_at,
-           h.previous_values, h.new_values
+FILE_CHANGE_SOURCE = """
     FROM etl_test.partner_etl_attempts a
     JOIN etl_test.partner_etl_files f ON f.file_id = a.file_id
     JOIN etl_test.partner_etl_accepted r ON r.attempt_id = a.id
@@ -86,6 +83,16 @@ FILE_CHANGES = """
       AND h.created BETWEEN a.created AND a.updated
     WHERE a.id = :attempt AND f.partner_id = :partner_id
       AND (h.id IS NOT NULL OR c.created BETWEEN a.created AND a.updated)
+"""
+FILE_CHANGE_COUNTS = """
+    SELECT COUNT(CASE WHEN h.id IS NULL THEN 1 END) AS added, COUNT(h.id) AS corrected
+""" + FILE_CHANGE_SOURCE
+FILE_CHANGES = """
+    SELECT r.line_number, r.call_id, r.subscriber_id, r.start_time, r.duration_sec, r.cost, r.status,
+           COALESCE(a.duplicate_of, a.file_id) AS source_file, COALESCE(h.edited, c.created) AS changed_at,
+           h.previous_values, h.new_values
+""" + FILE_CHANGE_SOURCE + """
+      AND (:kind IS NULL OR CASE WHEN h.id IS NULL THEN 'created' ELSE 'corrected' END = :kind)
     ORDER BY r.line_number, h.id
 """ + PAGINATION
 ACCEPTED_PERIOD = """
@@ -110,7 +117,7 @@ HISTORY = """
     FROM etl_test.partner_call_history h
     JOIN etl_test.partner_calls c ON c.id = h.call_row_id
     WHERE c.partner_id = :partner_id
-      AND h.start_time >= :date_from AND h.start_time < :date_to
+      AND h.edited >= :date_from AND h.edited < :date_to
       AND (:call_id IS NULL OR c.call_id = :call_id)
 """
 
@@ -120,7 +127,7 @@ AVAILABILITY = {
                  + " AND (:file_id IS NULL OR f.file_id = :file_id)", ("file_id",)),
     "calls": ("start_time", ACCEPTED_PERIOD, ("subscriber_id", "status")),
     "mart": ("start_time", MART, ("subscriber_id", "status")),
-    "history": ("start_time", HISTORY, ("call_id",)),
+    "history": ("edited", HISTORY, ("call_id",)),
 }
 
 
@@ -252,8 +259,9 @@ def detailed_report(reader, attempt, limit, summary_offset, rejection_offset):
     reasons = reader.query(REASONS, **binds)
     summary = reader.query(SUMMARY, **binds, status="completed", row_limit=limit, offset=summary_offset)
     rejections = reader.query(REJECTIONS, **binds, row_limit=limit, offset=rejection_offset)
+    counts = reader.scoped(FILE_CHANGE_COUNTS, **binds)[0] if attempt["changed"] else {"added": 0, "corrected": 0}
     return response({
-        **attempt, "subscriber_summary": summary, "rejections": rejections,
+        **attempt, **counts, "subscriber_summary": summary, "rejections": rejections,
         "reasons": {reason["reason"]: reason["total"] for reason in reasons},
     }, reader.elapsed)
 
@@ -272,10 +280,10 @@ def file_records(
 @router.get("/files/{file_id}/history")
 def file_history(
     file_id: FileID, reader: PartnerRead, attempt_id: Annotated[int | None, Query(ge=1)] = None,
-    limit: Limit = 100, offset: Offset = 0,
+    kind: Literal["created", "corrected"] | None = None, limit: Limit = 100, offset: Offset = 0,
 ):
     attempt = find_attempt(reader, file_id, attempt_id)
-    rows = reader.scoped(FILE_CHANGES, attempt=attempt["attempt_id"], row_limit=limit, offset=offset)
+    rows = reader.scoped(FILE_CHANGES, attempt=attempt["attempt_id"], kind=kind, row_limit=limit, offset=offset)
     snapshot_fields = ("subscriber_id", "start_time", "duration_sec", "cost", "status", "source_file")
     changes = []
     for row in rows:
@@ -310,12 +318,12 @@ def mart(
     return response(rows, reader.elapsed)
 
 
-@router.get("/history")
+@router.get("/history", description="Correction dates define the period. Call start time is returned separately.")
 def history(
     reader: PartnerRead, window: Window, call_id: Annotated[str | None, Query(max_length=128)] = None,
     limit: Limit = 100, offset: Offset = 0,
 ):
-    rows = reader.scoped(HISTORY + " ORDER BY start_time, id" + PAGINATION,
+    rows = reader.scoped(HISTORY + " ORDER BY edited, id" + PAGINATION,
                          **window, call_id=call_id, row_limit=limit, offset=offset)
     for row in rows:
         for column in ("previous_values", "new_values"):

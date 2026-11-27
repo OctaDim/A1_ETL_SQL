@@ -723,20 +723,26 @@ try {
   const errorMetric = report.locator(".metrics .metric-error");
   assert.equal(await errorMetric.locator("dd").innerText(), "1");
   assert.equal(await report.locator(".metrics > div:has(dt:text-is('Принято')).metric-error").count(), 0);
-  const changedMetric = report.locator(".metrics > div").filter({ hasText: "Изменено начислений" });
-  assert.equal(await changedMetric.locator("dd").innerText(), "1");
-  assert.equal(await changedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor), "rgb(234, 242, 251)");
-  assert.equal(await changedMetric.locator("dt").evaluate((label) => getComputedStyle(label).color), "rgb(35, 78, 121)");
-  const changedCount = changedMetric.locator("dd");
-  await changedCount.scrollIntoViewIfNeeded();
-  const { x: countX, y: countY, height: countHeight } = await changedCount.boundingBox();
+  const addedMetric = report.locator(".metrics > div").filter({ hasText: "Добавлено начислений" });
+  const correctedMetric = report.locator(".metrics > div").filter({ hasText: "Скорректировано начислений" });
+  assert.equal(await addedMetric.locator("dd").innerText(), "1");
+  assert.equal(await correctedMetric.locator("dd").innerText(), "0");
+  assert.equal(await addedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor), "rgb(234, 242, 251)");
+  assert.equal(await addedMetric.locator("dt").evaluate((label) => getComputedStyle(label).color), "rgb(35, 78, 121)");
+  const addedCount = addedMetric.locator("dd");
+  await addedCount.scrollIntoViewIfNeeded();
+  const { x: countX, y: countY, height: countHeight } = await addedCount.boundingBox();
   await page.mouse.click(countX + 4, countY + countHeight / 2);
-  const changesDialog = page.getByRole("dialog", { name: "История изменений начислений", exact: true });
+  const changesDialog = page.getByRole("dialog", { name: "Добавленные начисления", exact: true });
   const addedCall = changesDialog.getByRole("table", { name: "Изменения начислений" })
     .getByRole("row").filter({ hasText: firstCall });
   await addedCall.getByRole("cell", { name: "Добавлено", exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await changesDialog.waitFor({ state: "hidden" });
+  await correctedMetric.getByRole("button").click();
+  const correctedDialog = page.getByRole("dialog", { name: "Скорректированные начисления", exact: true });
+  await correctedDialog.getByText("В этой попытке корректировок нет.", { exact: true }).waitFor();
+  await correctedDialog.getByRole("button", { name: "Закрыть", exact: true }).click();
   const reasons = report.getByRole("list", { name: "Причины отклонений" });
   assert.deepEqual(await reasons.locator(".attention-error").allTextContents(), ["Отрицательная длительность", "1"]);
   assert.ok(await rejectionMarks.first().evaluate((element) => {
@@ -759,7 +765,7 @@ try {
   assert.equal((await partialQuality.json()).data.accepted, 1);
   stage = "обновление списка загрузок партнёра сохраняет позицию прокрутки и открытый отчёт";
   const refreshUploads = page.getByRole("button", { name: "Обновить список", exact: true });
-  await verifyFileListRefresh(page, refreshUploads, [uploadedFile, changedMetric]);
+  await verifyFileListRefresh(page, refreshUploads, [uploadedFile, addedMetric, correctedMetric]);
   stage = "обновление статуса сохраняет отчёт и позицию прокрутки";
   const reportPaths = ["partner-file", "partner-file-report", "partner-file-records"].map((operation) => bff + "app/" + operation);
   const matchReport = (url) => reportPaths.includes(url.pathname);
@@ -767,7 +773,7 @@ try {
   await page.route(matchReport, async (route, request) => {
     await refreshGate;
     if (new URL(request.url()).pathname === bff + "app/partner-file-report") {
-      await route.fulfill({ json: { ...qualityResponse, data: { ...payload, changed: 0 } } });
+      await route.fulfill({ json: { ...qualityResponse, data: { ...payload, changed: 0, added: 0, corrected: 0 } } });
     } else {
       await route.continue();
     }
@@ -781,13 +787,13 @@ try {
     await refreshStatus.click();
     await refreshStarted;
     assert.equal(await scrollAfterPaint(page), beforeRefresh);
-    assert.ok(await changedMetric.isVisible());
-    assert.equal(await changedMetric.locator("dd").innerText(), "1");
+    assert.ok(await addedMetric.isVisible());
+    assert.equal(await addedMetric.locator("dd").innerText(), "1");
     assert.ok(await report.getByRole("table", { name: "Принятые записи" }).isVisible());
   } finally {
     releaseRefresh();
   }
-  const unchangedMetric = changedMetric.filter({ has: page.getByText("0", { exact: true }) });
+  const unchangedMetric = addedMetric.filter({ has: page.getByText("0", { exact: true }) });
   await unchangedMetric.waitFor();
   assert.equal(await unchangedMetric.evaluate((metric) => metric.classList.contains("metric-info")), false);
   assert.equal(await page.evaluate(() => window.scrollY), beforeRefresh);

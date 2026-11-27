@@ -52,7 +52,7 @@ const PERIOD_UPLOAD_PROBE = "?from=2000-01-01&to=2000-01-02&limit=1";
 const FILE_METADATA = { file_id: SAMPLE_ID, filename: "calls.csv", state: "processed", rejected: 0 };
 const ATTEMPT = { attempt_id: 1, accepted: 1, rejected: 0 };
 const CALL = { call_id: "call-1", subscriber_id: "subscriber-1", duration_sec: 60, cost: "1.20" };
-const FILE_REPORT = { ...ATTEMPT, subscriber_summary: [], reasons: {}, rejections: [] };
+const FILE_REPORT = { ...ATTEMPT, added: 1, corrected: 0, subscriber_summary: [], reasons: {}, rejections: [] };
 const MAX_JSON_BYTES = 16 * 1024;
 const MULTIPART_OVERHEAD = 64 * 1024;
 const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "trace"]);
@@ -111,7 +111,7 @@ const operations: Record<string, Operation> = {
     title: "Витрина звонков", access: "read", outcome: "Актуальные звонки партнёра за выбранный период.",
     sample: [{ ...CALL, source_file: SAMPLE_ID }] },
   "partner-history": { method: "GET", path: "/api/v1/partner/history",
-    title: "История корректировок", access: "read", outcome: "Значения до и после корректировки звонка.",
+    title: "История корректировок", access: "read", outcome: "Значения до и после, дата корректировки и дата звонка.",
     sample: [{ call_id: "call-1", previous_values: { cost: "1.00" }, new_values: { cost: "1.20" } }] },
 };
 

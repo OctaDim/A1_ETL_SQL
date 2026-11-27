@@ -145,15 +145,17 @@ def assert_partner(client, port, env, work, tag, tokens):
     assert any(event["upload_interrupted"] for event in processed)
     report = get(f"/files/{original}/report")
     assert report["rejected"] == 3
+    assert (report["added"], report["corrected"], report["changed"]) == (2, 0, 2)
     duplicate_report = get(f"/files/{same_batch}/report")
     assert duplicate_report["duplicate_of"] == original
     assert duplicate_report["accepted"] == duplicate_report["rejected"] == 0
+    assert (duplicate_report["added"], duplicate_report["corrected"]) == (0, 0)
     assert report["reasons"] == {"conflicting_call_id": 2, "missing_cost": 1}
     assert [(r["line_number"], r["call_id"]) for r in report["rejections"][:2]] == [
         (3, "conflict"), (4, "conflict")
     ]
     assert report["subscriber_summary"][0]["successful_calls"] == 2
-    original_changes = get(f"/files/{original}/history", params={"limit": 1})
+    original_changes = get(f"/files/{original}/history", params={"limit": 1, "kind": "created"})
     assert [row["call_id"] for row in original_changes] == ["same"]
     assert original_changes[0]["kind"] == "created" and original_changes[0]["previous_values"] is None
     assert Decimal(original_changes[0]["new_values"]["cost"]) == Decimal("5.50")
@@ -172,11 +174,21 @@ def assert_partner(client, port, env, work, tag, tokens):
     mart = get("/mart", params=data_window)
     assert {row["call_id"] for row in mart} == {"partial", "fixable", "tail"}
     assert Decimal(get("/mart", b, data_window)[0]["cost"]) == 17
-    history = get("/history", params=data_window)
+    history = get("/history", params=date_args)
     assert len(history) == 1 and history[0]["previous_values"]["status"] == "completed"
     assert history[0]["new_values"]["status"] == "failed"
-    assert {"created", "edited", "updated"} <= history[0].keys()
-    changes = get(f"/files/{correction}/history")
+    assert datetime.fromisoformat(history[0]["edited"]).astimezone(MINSK).date() == day
+    assert datetime.fromisoformat(history[0]["start_time"]).astimezone(MINSK).date().isoformat() == data_window["from"]
+    assert get("/history", params={**date_args, "call_id": "same"}) == history
+    assert get("/history", params={**date_args, "call_id": "other-call"}) == []
+    assert get("/available-days", params={**date_args, "report": "history"}) == [day.isoformat()]
+    if data_window != date_args:
+        assert get("/history", params=data_window) == []
+        assert get("/available-days", params={**data_window, "report": "history"}) == []
+    correction_report = get(f"/files/{correction}/report")
+    assert (correction_report["added"], correction_report["corrected"], correction_report["changed"]) == (0, 1, 1)
+    assert get(f"/files/{correction}/history", params={"kind": "created"}) == []
+    changes = get(f"/files/{correction}/history", params={"kind": "corrected"})
     assert len(changes) == 1 and changes[0]["kind"] == "corrected"
     assert changes[0]["previous_values"] == history[0]["previous_values"]
     assert changes[0]["new_values"] == history[0]["new_values"]
@@ -197,10 +209,19 @@ def assert_partner(client, port, env, work, tag, tokens):
     assert get(f"/files/{original}/report", params={"attempt_id": report["attempt_id"]})["rejected"] == 3
     assert get(f"/files/{original}/history") == []
     assert get(f"/files/{original}/history", params={"attempt_id": report["attempt_id"], "limit": 1}) == original_changes
-    assert len(get("/history", params=data_window)) == 1
+    assert len(get("/history", params=date_args)) == 1
     assert {row["call_id"] for row in get("/mart", params=data_window)} == {"partial", "fixable", "tail"}
     run("new-validation", extra=("--mode", "revalidate", "--date", day.isoformat()))
     assert len(get(f"/files/{original}")["attempts"]) == 2
+    amount_adjustment = upload(HEADER + call("fixable", known_subscriber, cost="12"))
+    run("amount-adjustment")
+    adjustment_report = get(f"/files/{amount_adjustment}/report")
+    assert (adjustment_report["added"], adjustment_report["corrected"], adjustment_report["changed"]) == (0, 1, 1)
+    [adjustment] = get(f"/files/{amount_adjustment}/history", params={"kind": "corrected"})
+    assert Decimal(adjustment["previous_values"]["cost"]) == 2
+    assert Decimal(adjustment["new_values"]["cost"]) == 12
+    [current] = [row for row in get("/mart", params=data_window) if row["call_id"] == "fixable"]
+    assert Decimal(current["cost"]) == 12
     recovery_file = upload(HEADER + call("recovery", known_subscriber))
     with patch.dict(os.environ, {"A1_INBOX": env["A1_INBOX"]}):
         pool = connection_pool("worker")

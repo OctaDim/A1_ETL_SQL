@@ -66,7 +66,7 @@ def test_partner_identity_is_confirmed_only_for_the_requested_scope(secured_api)
     ("attempts", "file_id", "received_at"),
     ("calls", "subscriber_id", "start_time"),
     ("mart", "subscriber_id", "start_time"),
-    ("history", "call_id", "start_time"),
+    ("history", "call_id", "edited"),
 ])
 def test_available_days_uses_report_scope_and_bound_filters(secured_api, monkeypatch, report, filter_name, date_column):
     client, _, _ = secured_api
