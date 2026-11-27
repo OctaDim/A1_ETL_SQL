@@ -9,7 +9,7 @@ import { createSession } from "../src/server/auth.ts";
 import type { User } from "../src/server/config.ts";
 import { route } from "../src/server/http.ts";
 import { reportExport } from "../src/server/report-export.ts";
-import { formatAcceptanceRate } from "../src/report-metrics.ts";
+import { formatAcceptanceRate, isAcceptanceRateError } from "../src/report-metrics.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "a1-report-test-"));
 const config = join(folder, "services.json");
@@ -196,4 +196,9 @@ test("report exports paginate, verify scope, generate PDF and bind SMTP confirma
 test("near-complete acceptance stays distinguishable from 100 percent after rounding", () => {
   assert.equal(formatAcceptanceRate(99_999, 100_000, "en"), "<100%");
   assert.equal(formatAcceptanceRate(100_000, 100_000, "en"), "100%");
+  assert.equal(isAcceptanceRateError(99_999, 100_000, "processed"), true);
+  assert.equal(isAcceptanceRateError(100_000, 100_000, "processed"), false);
+  assert.equal(isAcceptanceRateError(1, 1, "partial"), true);
+  assert.equal(isAcceptanceRateError(0, 0, "invalid"), true);
+  assert.equal(isAcceptanceRateError(null, null, "pending"), false);
 });

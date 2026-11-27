@@ -1,5 +1,5 @@
 import { useState, type Ref } from "react";
-import { formatAcceptanceRate } from "../report-metrics";
+import { formatAcceptanceRate, isAcceptanceRateError } from "../report-metrics";
 import { formatTime } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { BrowserError } from "./client";
@@ -157,7 +157,7 @@ function FileReport({ id, attemptId, partnerId, revision }: {
       <dl className="metrics">
         <div><dt>{t("Прочитано строк")}</dt><dd>{result.rows_read}</dd></div>
         <div><dt>{t("Принято")}</dt><dd>{result.accepted}</dd></div>
-        <div className={result.rows_read <= 0 || result.accepted !== result.rows_read ? "metric-error" : undefined}>
+        <div className={isAcceptanceRateError(result.accepted, result.rows_read, result.state) ? "metric-error" : undefined}>
           <dt>{t("Прочитано/Принято")}</dt><dd>{formatAcceptanceRate(result.accepted, result.rows_read, locale)}</dd>
         </div>
         <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>{t("Отклонено")}</dt><dd>{result.rejected}</dd></div>

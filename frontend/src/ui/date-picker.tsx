@@ -169,7 +169,7 @@ export function DateFilter({ value, scope, onChange, hint, beforeDates, children
   return <div className="filter">
     <form className={beforeDates ? "toolbar report-period-filter" : "toolbar"} onSubmit={submit} aria-describedby={id}>
       {beforeDates}
-      <div className="date-field">
+      <div className="date-field date-field-from">
         <label htmlFor={id + "-from"}>{t("С")}</label>
         <DatePicker id={id + "-from"} name="from" label={t("С")} initial={value.from} max={MAX_REPORT_END} required getScope={() => scope} />
       </div>

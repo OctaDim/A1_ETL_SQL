@@ -16,6 +16,7 @@ const privateValues = [];
 const russianDate = (iso) => iso.split("-").reverse().join("-");
 const bff = "/api/bff/";
 const demoTab = "Демонстрационный вход в ETL-API";
+const selectionBackground = "rgb(201, 227, 242)";
 const identities = {
   "administrator-a1": ["Администратор А1 (Тестовый)", "administrator-a1"],
   "specialist-a1": ["Специалист А1 (Тестовый)", "specialist-a1"],
@@ -214,12 +215,13 @@ try {
     assert.equal(await page.getByText("Загрузить файл партнёра", { exact: true }).count(), Number(upload));
     for (const title of forbidden) assert.equal(await page.getByText(title, { exact: true }).count(), 0);
     const tabStyles = await page.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => {
-      const { borderTopWidth, borderBottomColor } = getComputedStyle(tab);
-      return { borderTopWidth, borderBottomColor, divider: getComputedStyle(tab, "::before").inlineSize };
+      const { backgroundColor, borderTopWidth, borderBottomColor } = getComputedStyle(tab);
+      return { backgroundColor, borderTopWidth, borderBottomColor, divider: getComputedStyle(tab, "::before").inlineSize };
     }));
     assert.ok(tabStyles.every(({ borderTopWidth }) => borderTopWidth === "0px"));
     assert.ok(tabStyles.slice(1).every(({ divider }) => divider === "1px"));
     assert.notEqual(tabStyles.at(-1).borderBottomColor, tabStyles[0].borderBottomColor);
+    assert.equal(tabStyles.at(-1).backgroundColor, selectionBackground);
     for (const [title, id] of healthChecks) {
       await page.locator(".operation-item").filter({ hasText: title }).click();
       const check = page.waitForResponse((response) => response.url().endsWith("/api/bff/app/" + id));
@@ -311,6 +313,11 @@ try {
   await partnerTo.fill(endDay);
   await partnerPanel.getByRole("button", { name: "Применить", exact: true }).click();
   await partnerList.getByRole("columnheader", { name: "Файл", exact: true }).waitFor();
+  const listHeadings = await partnerList.getByRole("columnheader").allTextContents();
+  const shareIndex = listHeadings.indexOf("ID последней обработки") + 1;
+  assert.equal(listHeadings[shareIndex], "Прочитано/Принято");
+  const listShare = (name) => partnerList.getByRole("row")
+    .filter({ has: partnerObserver.getByRole("button", { name, exact: true }) }).getByRole("cell").nth(shareIndex);
   const firstListedFile = partnerList.locator("tbody tr").first().getByRole("button");
   const [olderFile] = await files({ ...testPeriod, offset: "20", limit: "1", order: "newest" });
   await partnerPanel.getByRole("button", { name: "Далее", exact: true }).click();
@@ -453,6 +460,8 @@ try {
   visibleInOracle = true;
   await firstListedFile.filter({ hasText: invalidName }).waitFor();
   await uploadRow(invalidName).getByText("Ожидает обработки", { exact: true }).waitFor();
+  assert.equal(await listShare(invalidName).innerText(), "—");
+  assert.equal(await listShare(invalidName).locator(".attention-error").count(), 0);
   await page.unroute(fileStatusPath);
   await page.unroute(listPath);
   assert.match(await uploadRow(blockedName).getByRole("alert").innerText(), /413/);
@@ -692,7 +701,7 @@ try {
   assert.ok(Math.abs(choicesBox.x - partnerField.x) < 1 && choicesBox.y > filterBottom);
   const periodHint = page.getByText("Europe/Minsk · Обе даты входят в период.", { exact: true });
   const reportFrom = page.locator('#panel-etl input[data-date-field="from"]:visible');
-  const dateFieldBox = () => reportFrom.locator("xpath=ancestor::div[contains(@class,'date-field')]").boundingBox();
+  const dateFieldBox = () => reportFrom.boundingBox();
   const desktopHint = await periodHint.boundingBox();
   assert.ok(Math.abs(desktopHint.x - (await dateFieldBox()).x) < 1 && desktopHint.y > filterBottom);
   assert.ok(desktopHint.y - filterBottom <= 5);
@@ -703,7 +712,10 @@ try {
     "Файлы", "Попытки и качество", "Успешные записи", "Витрина начислений", "История корректировок",
   ]);
   assert.ok((await reportChoices.locator("legend").boundingBox()).y < (await reportButtons.first().boundingBox()).y);
-  assert.equal(await reportChoices.getByRole("button", { pressed: true }).innerText(), "Файлы");
+  const selectedReport = reportChoices.getByRole("button", { pressed: true });
+  assert.equal(await selectedReport.innerText(), "Файлы");
+  await selectedReport.hover();
+  assert.equal(await selectedReport.evaluate((button) => getComputedStyle(button).backgroundColor), selectionBackground);
   assert.ok(await reportButtons.evaluateAll((buttons) => {
     const positions = buttons.map((button) => button.getBoundingClientRect());
     return positions.every(({ left, top }, index) => index === 0 ||
@@ -729,6 +741,7 @@ try {
   const report = page.getByRole("region", { name: "Отчёт по файлу" });
   const latestFile = firstFile.getByRole("button", { name: latest.filename, exact: true, pressed: true });
   await latestFile.waitFor();
+  assert.equal(await firstFile.evaluate((row) => getComputedStyle(row).backgroundColor), selectionBackground);
   await report.getByText(latest.file_id, { exact: true }).waitFor();
   const latestHeading = report.getByRole("heading", { name: latest.filename, exact: true });
   assert.equal(await latestHeading.evaluate((heading) => document.activeElement === heading), false);
@@ -759,6 +772,7 @@ try {
   assert.match(await oracleTiming.locator("strong").innerText(), /^\d+(?:\.\d+)?$/);
   const fileViewport = page.getByRole("region", { name: "Файлы", exact: true });
   await fileViewport.getByRole("columnheader", { name: "ID последней обработки", exact: true }).waitFor();
+  assert.equal((await fileViewport.getByRole("columnheader").allTextContents())[shareIndex], "Прочитано/Принято");
   const fileWindow = await fileViewport.evaluate((element) => {
     const rows = element.querySelectorAll("tbody tr");
     const bottom = element.getBoundingClientRect().top + element.clientTop + element.clientHeight;
@@ -844,6 +858,8 @@ try {
   await uploadRow(invalidName).getByText("Ошибка файла", { exact: true }).waitFor();
   await partnerList.getByRole("row").filter({ hasText: filename }).getByText("Обработан", { exact: true }).waitFor();
   await partnerList.getByRole("row").filter({ hasText: invalidName }).getByText("Ошибка файла", { exact: true }).waitFor();
+  assert.equal((await listShare(filename).locator(".attention-error").innerText()).replace(/\s/g, ""), "50%");
+  assert.equal(await listShare(invalidName).locator(".attention-error").innerText(), "—");
   await uploadRow(invalidName).getByRole("button", { name: "Отчет по файлу", exact: true }).click();
   const emptyShare = uploadedReport.locator(".metrics > div").filter({ hasText: "Прочитано/Принято" }).locator("dd");
   await emptyShare.waitFor();
@@ -932,7 +948,7 @@ try {
   const unselectedManual = runHistory.getByRole("row").filter({ hasText: manualId });
   assert.equal(await background(scheduledRun), "rgba(0, 0, 0, 0)");
   assert.equal(await background(unselectedManual), await background(scheduledRun));
-  assert.notEqual(await background(selectedRun), await background(scheduledRun));
+  assert.equal(await background(selectedRun), selectionBackground);
   const runDetail = page.getByRole("region", { name: "Сведения о запуске" });
   await runDetail.getByText(runId, { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.scrollY), scrollBefore);
@@ -1059,6 +1075,7 @@ try {
   assert.equal(await uploadedRow.locator(".file-status .status-red").innerText(), "Ошибки записей");
   await uploadedFile.click();
   await waitForDetailHeading(page, report.getByRole("heading", { name: filename, exact: true }));
+  assert.equal(await uploadedRow.evaluate((row) => getComputedStyle(row).backgroundColor), selectionBackground);
   await report.getByRole("table", { name: "Попытки обработки" })
     .getByRole("columnheader", { name: "ID обработки", exact: true }).waitFor();
   await report.getByRole("heading", { name: "Качество данных" }).waitFor();
@@ -1194,15 +1211,33 @@ try {
   assert.deepEqual(await correctedAmount.getByRole("cell").allTextContents(), ["Сумма начисления", "10.00", "12.00"]);
   await correctedDialog.getByRole("button", { name: "Закрыть", exact: true }).click();
   stage = "предупреждение после завершения проверки прерванной загрузки";
+  const partialRates = (url) => [bff + "app/partner-files", bff + "app/partner-file-report"].includes(url.pathname);
+  await page.route(partialRates, async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const payload = await response.json();
+    const allReceivedRowsAccepted = (row) => row.file_id === partial.file_id
+      ? { ...row, rows_read: 1, accepted: 1, rejected: 0 }
+      : row;
+    const data = Array.isArray(payload.data)
+      ? payload.data.map(allReceivedRowsAccepted) : allReceivedRowsAccepted(payload.data);
+    await route.fulfill({ response, json: { ...payload, data } });
+  });
   await login("specialist-a1");
+  const partialRow = brokenFile.locator("xpath=ancestor::tr");
+  const partialRate = partialRow.getByRole("cell").nth(shareIndex).locator(".attention-error");
+  assert.equal((await partialRate.innerText()).replace(/\s/g, ""), "100%");
   await brokenFile.click();
   const completedWarning = report.getByText("Загрузка прервалась. Проверка полученной части завершена.", { exact: true });
   await completedWarning.waitFor();
   await report.locator(".detail-meta").getByText("Обработан частично", { exact: true }).waitFor();
+  const partialCard = report.locator(".metrics .metric-error").filter({ hasText: /^Прочитано\/Принято/ });
+  assert.equal((await partialCard.locator("dd").innerText()).replace(/\s/g, ""), "100%");
   const refreshedFile = page.waitForResponse((response) => response.url().endsWith("/api/bff/app/partner-file"));
   await report.getByRole("button", { name: "Обновить статус" }).click();
   assert.equal((await refreshedFile).status(), 200);
   await completedWarning.waitFor();
+  await page.unroute(partialRates);
   stage = "каталог специалиста";
   await catalogue({ healthChecks: staffChecks, upload: false, forbidden: ["Готовность приёма файлов"] });
 
@@ -1220,8 +1255,21 @@ try {
   }).waitFor();
   await page.getByRole("tab", { name: "ETL", exact: true }).click();
   await page.getByRole("heading", { name: "Partner file reports", exact: true }).waitFor();
+  const englishEtl = page.locator("#panel-etl");
+  async function checkFromAlignment(text) {
+    const hint = englishEtl.getByText(text, { exact: true });
+    await hint.waitFor();
+    const field = englishEtl.locator('input[data-date-field="from"]:visible');
+    for (const width of [1280, 430]) {
+      await page.setViewportSize({ width, height: desktopViewport.height });
+      assert.ok(Math.abs((await hint.boundingBox()).x - (await field.boundingBox()).x) < 1);
+    }
+    await page.setViewportSize(desktopViewport);
+  }
+  await checkFromAlignment("Europe/Minsk · Both dates are included.");
   await page.getByRole("button", { name: "Airflow run reports", exact: true }).click();
   await page.getByRole("table", { name: "Airflow run history", exact: true }).waitFor();
+  await checkFromAlignment("Europe/Minsk · Filter by run start time. Both dates are included.");
   await page.getByRole("button", { name: "Schedule automatic processing", exact: true }).click();
   const englishSchedule = page.getByRole("dialog", { name: "Schedule automatic processing", exact: true });
   await englishSchedule.getByText("Processing runs daily in the Europe/Minsk time zone.", { exact: true }).waitFor();

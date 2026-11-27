@@ -1,8 +1,9 @@
 import { useState } from "react";
+import { formatAcceptanceRate, isAcceptanceRateError } from "../report-metrics";
 import { apiDateRange, defaultReportDateRange, formatTime, minskDay } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { can, partnerLabel, type Params, type PartnerChoices, type User } from "./client";
-import { ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { AttentionValue, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { DateFilter } from "./date-picker";
 import { callColumns, FileDetail, FileStatus, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
 import { UploadForm } from "./partner-upload-form";
@@ -24,6 +25,11 @@ function fileColumns(t: Translate, locale: Locale, onSelect: SelectFile, selecte
     { label: t("Получен"), cell: (row) => <time dateTime={row.received_at}>{formatTime(row.received_at, locale)}</time> },
     { label: t("Статус"), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
     { label: t("ID последней обработки"), numeric: true, cell: (row) => row.latest_attempt ?? "—" },
+    { label: t("Прочитано/Принято"), numeric: true, cell: ({ accepted, rows_read, state }) => (
+      <AttentionValue tone={isAcceptanceRateError(accepted, rows_read, state) ? "error" : undefined}>
+        {formatAcceptanceRate(accepted, rows_read, locale)}
+      </AttentionValue>
+    ) },
     { label: t("Размер, Б"), numeric: true, cell: (row) => row.byte_count },
   ];
 }
@@ -77,7 +83,7 @@ export function Partners({ user, demo, active }: { user: User; demo: boolean; ac
       <ErrorNotice error={files.error} onRetry={() => setRevision((value) => value + 1)} />
       {files.value && <>
         <Table label={t("Загрузки партнёра")} rows={files.value.data} rowKey={(row) => row.file_id}
-          columns={fileColumns(t, locale, setSelection)} />
+          selectedKey={selected ?? undefined} columns={fileColumns(t, locale, setSelection, selected ?? null)} />
         <Pager size={PAGE_SIZE} offset={offset} count={files.value.data.length} onChange={setOffset} />
       </>}
     </section>}
