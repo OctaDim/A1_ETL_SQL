@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { defaultDateRange } from "./calendar";
+import { apiDateRange, defaultReportDateRange } from "./calendar";
 import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
 import { AttentionValue, ErrorNotice, Icon, Notice, Timing } from "./components";
 import { DatePicker, type CalendarReport, type CalendarScope } from "./date-picker";
@@ -94,7 +94,7 @@ function ParameterInput({ parameter, getScope }: { parameter: Parameter; getScop
   const id = useId();
   const schema = parameter.schema?.anyOf?.find(({ type }) => type !== "null") ?? parameter.schema;
   const values = schema?.enum ?? (schema?.type === "boolean" ? [true, false] : null);
-  const defaults = defaultDateRange();
+  const defaults = apiDateRange(defaultReportDateRange());
   const defaultValue = parameter.name === "from" ? defaults.from : parameter.name === "to" ? defaults.to :
     typeof schema?.default === "string" || typeof schema?.default === "number" || typeof schema?.default === "boolean" ?
       String(schema.default) : "";

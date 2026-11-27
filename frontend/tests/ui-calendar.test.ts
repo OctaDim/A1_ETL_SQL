@@ -1,19 +1,33 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { calendarMonth, defaultDateRange, monthStart, moveMonth } from "../src/ui/calendar.ts";
+import { apiDateRange, calendarMonth, defaultReportDateRange, MAX_REPORT_END, monthStart, moveMonth } from "../src/ui/calendar.ts";
 
-test("the report window includes today in Minsk and excludes the next day", () => {
-  assert.deepEqual(defaultDateRange(new Date("2026-11-25T21:30:00Z")), {
+test("the end of the default report window is today in Minsk", () => {
+  const range = defaultReportDateRange(new Date("2026-11-25T21:30:00Z"));
+  assert.deepEqual(range, { from: "2026-11-20", to: "2026-11-26" });
+  assert.deepEqual(apiDateRange(range), {
     from: "2026-11-20",
     to: "2026-11-27",
   });
 });
 
-test("date arithmetic rolls over between years", () => {
-  assert.deepEqual(defaultDateRange(new Date("2026-12-31T21:10:00Z")), {
+test("the report window crosses years in the Minsk time zone", () => {
+  const range = defaultReportDateRange(new Date("2026-12-31T21:10:00Z"));
+  assert.deepEqual(range, { from: "2026-12-26", to: "2027-01-01" });
+  assert.deepEqual(apiDateRange(range), {
     from: "2026-12-26",
     to: "2027-01-02",
   });
+});
+
+test("a single report day ends at midnight of the following day in the API", () => {
+  for (const [day, next] of [
+    ["2024-02-29", "2024-03-01"],
+    ["2026-12-31", "2027-01-01"],
+    [MAX_REPORT_END, "9999-12-31"],
+  ]) {
+    assert.deepEqual(apiDateRange({ from: day, to: day }), { from: day, to: next });
+  }
 });
 
 test("the calendar uses Monday-first weeks and exact exclusive month boundaries", () => {

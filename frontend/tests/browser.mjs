@@ -567,6 +567,26 @@ try {
   assert.deepEqual(await datesDialog.locator(".calendar-day.has-data").allTextContents(), ["1"]);
   await datesDialog.locator(".calendar-day.has-data").click();
   assert.equal(await callFrom.inputValue(), "2026-11-01");
+  const callTo = page.locator('#panel-etl input[name="to"]');
+  assert.equal(await callTo.evaluate((input) => input.labels[0].textContent), "По");
+  await callTo.fill("2026-11-15");
+  await callTo.click();
+  await page.getByRole("dialog", { name: "Календарь — По" }).locator(".calendar-day.has-data").click();
+  assert.equal(await callTo.inputValue(), "2026-11-01");
+  const applyPeriod = page.getByRole("button", { name: "Применить", exact: true });
+  const callsResponse = page.waitForResponse((response) =>
+    response.url().endsWith("/api/bff/app/partner-calls")
+    && response.request().postDataJSON().params.subscriber_id === subscriber);
+  await applyPeriod.click();
+  const dayReport = await callsResponse;
+  assert.equal(dayReport.status(), 200);
+  const { params: dayParams } = dayReport.request().postDataJSON();
+  assert.equal(dayParams.from, "2026-11-01");
+  assert.equal(dayParams.to, "2026-11-02");
+  await page.getByRole("table", { name: "Успешные записи" }).getByText(firstCall, { exact: true }).waitFor();
+  await callFrom.fill("2026-11-02");
+  await applyPeriod.click();
+  await page.getByRole("alert").getByText("Дата окончания не может быть раньше даты начала.", { exact: true }).waitFor();
 
   stage = "отчёт по файлу после ETL";
   await login("partner-111");

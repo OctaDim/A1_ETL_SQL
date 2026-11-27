@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { defaultDateRange, formatTime } from "./calendar";
+import { apiDateRange, defaultReportDateRange, formatTime } from "./calendar";
 import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
 import { AttentionValue, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { DateFilter } from "./date-picker";
@@ -74,7 +74,7 @@ function fileColumns(onSelect: SelectFile, selected?: string | null): Column<Fil
 }
 
 export function Partners({ user, demo }: { user: User; demo: boolean }) {
-  const [range, setRange] = useState(defaultDateRange);
+  const [range, setRange] = useState(defaultReportDateRange);
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   const { selection: selected, setSelection, headingRef, close } = useDetailSelection();
@@ -85,7 +85,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
   const partnerId = uploadAll ? chosen || undefined : undefined;
   const mayRead = can(user, "partner.read") || Boolean(partnerId && can(user, "reports.read_all"));
   const files = useOperation<FileRow[]>("partner-files", {
-    ...range, limit: String(PAGE_SIZE), offset: String(offset),
+    ...apiDateRange(range), limit: String(PAGE_SIZE), offset: String(offset),
   }, { partnerId, revision, enabled: mayRead });
 
   return <div className="workspace-grid">
@@ -204,7 +204,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
   const [chosen, setChosen] = useState("");
   const partnerId = chosen || partners.value?.partners[0];
   const [view, setView] = useState<View>("files");
-  const [range, setRange] = useState(defaultDateRange);
+  const [range, setRange] = useState(defaultReportDateRange);
   const [filter, setFilter] = useState("");
   const [draftFilter, setDraftFilter] = useState("");
   const [offset, setOffset] = useState(0);
@@ -212,7 +212,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
   const { selection, setSelection, headingRef, close } = useDetailSelection();
   const field = view === "calls" || view === "mart" ? "subscriber_id" : view === "history" ? "call_id" : null;
   const params: Params = {
-    ...range, limit: String(PAGE_SIZE), offset: String(offset), ...(field && filter ? { [field]: filter } : {}),
+    ...apiDateRange(range), limit: String(PAGE_SIZE), offset: String(offset), ...(field && filter ? { [field]: filter } : {}),
     ...(view === "files" && { order: "newest" }),
   };
   const report = useOperation<ReportRow[]>(views[view].operation, params,

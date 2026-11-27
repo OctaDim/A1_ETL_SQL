@@ -1,4 +1,5 @@
 export const TIME_ZONE = "Europe/Minsk";
+export const MAX_REPORT_END = "9999-12-30";
 
 export type DateRange = { from: string; to: string };
 
@@ -55,14 +56,19 @@ export function dayTitle(day: string) {
   return dayName.format(utcDate(day));
 }
 
-export function defaultDateRange(now = new Date()): DateRange {
-  const localDay = utcDate(minskDay(now));
-  const offset = (days: number) => {
-    const date = new Date(localDay);
-    date.setUTCDate(date.getUTCDate() + days);
-    return date.toISOString().slice(0, 10);
-  };
-  return { from: offset(-6), to: offset(1) };
+function shiftDay(day: string, days: number) {
+  const date = utcDate(day);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function defaultReportDateRange(now = new Date()): DateRange {
+  const to = minskDay(now);
+  return { from: shiftDay(to, -6), to };
+}
+
+export function apiDateRange({ from, to }: DateRange): DateRange {
+  return { from, to: shiftDay(to, 1) };
 }
 
 export function formatTime(value: string | null | undefined) {

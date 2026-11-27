@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { calendarMonth, dayTitle, minskDay, monthStart, monthTitle, moveMonth, TIME_ZONE, type DateRange } from "./calendar";
+import { calendarMonth, dayTitle, MAX_REPORT_END, minskDay, monthStart, monthTitle, moveMonth, TIME_ZONE, type DateRange } from "./calendar";
 import { Notice } from "./components";
 import { useOperation } from "./query";
 
@@ -25,8 +25,8 @@ function placeCalendar(input: HTMLInputElement, popup: HTMLElement) {
   popup.style.top = Math.max(margin, Math.min(top, window.innerHeight - popup.offsetHeight - margin)) + "px";
 }
 
-export function DatePicker({ id, name, label, initial, required, getScope }: {
-  id: string; name: string; label: string; initial: string; required?: boolean;
+export function DatePicker({ id, name, label, initial, max = "9999-12-31", required, getScope }: {
+  id: string; name: string; label: string; initial: string; max?: string; required?: boolean;
   getScope: () => CalendarScope | undefined;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -81,7 +81,7 @@ export function DatePicker({ id, name, label, initial, required, getScope }: {
 
   return <>
     <div className="calendar-input">
-      <input ref={input} id={id} type="date" name={name} required={required} min="0001-01-01" max="9999-12-31" value={value}
+      <input ref={input} id={id} type="date" name={name} required={required} min="0001-01-01" max={max} value={value}
         aria-haspopup="dialog" aria-controls={id + "-calendar"} aria-expanded={open}
         onClick={(event) => { event.preventDefault(); show(); }}
         onChange={(event) => setValue(event.target.value)}
@@ -99,7 +99,7 @@ export function DatePicker({ id, name, label, initial, required, getScope }: {
       <div className="calendar-days" role="group" aria-label="Дни месяца">
         {weekdays.map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}
         {Array.from({ length: leading }, (_, index) => <span key={index} aria-hidden="true" />)}
-        {dates.map((day, index) => <button key={day} type="button" className={"calendar-day" + (available.has(day) ? " has-data" : "")}
+        {dates.map((day, index) => <button key={day} type="button" disabled={day > max} className={"calendar-day" + (available.has(day) ? " has-data" : "")}
           aria-label={dayTitle(day) + (available.has(day) ? ", есть данные" : "")}
           aria-current={day === today ? "date" : undefined} aria-pressed={day === value}
           tabIndex={day === focusDay ? 0 : -1} onFocus={() => setActiveDay(day)}
@@ -132,8 +132,8 @@ export function DateFilter({ value, scope, onChange, children }: {
     const data = new FormData(event.currentTarget);
     const from = String(data.get("from") ?? "");
     const to = String(data.get("to") ?? "");
-    if (to <= from) {
-      setError("Конец периода должен быть позже начала.");
+    if (to < from) {
+      setError("Дата окончания не может быть раньше даты начала.");
       return;
     }
     setError("");
@@ -144,16 +144,16 @@ export function DateFilter({ value, scope, onChange, children }: {
     <form className="toolbar" onSubmit={submit} aria-describedby={id}>
       <div className="date-field">
         <label htmlFor={id + "-from"}>С</label>
-        <DatePicker id={id + "-from"} name="from" label="С" initial={value.from} required getScope={() => scope} />
+        <DatePicker id={id + "-from"} name="from" label="С" initial={value.from} max={MAX_REPORT_END} required getScope={() => scope} />
       </div>
       <div className="date-field">
-        <label htmlFor={id + "-to"}>До</label>
-        <DatePicker id={id + "-to"} name="to" label="До" initial={value.to} required getScope={() => scope} />
+        <label htmlFor={id + "-to"}>По</label>
+        <DatePicker id={id + "-to"} name="to" label="По" initial={value.to} max={MAX_REPORT_END} required getScope={() => scope} />
       </div>
       {children}
       <button className="button secondary" type="submit">Применить</button>
     </form>
-    <p className="hint" id={id}>{TIME_ZONE} · Дата окончания не входит в период.</p>
+    <p className="hint" id={id}>{TIME_ZONE} · Обе даты входят в период.</p>
     {error && <Notice tone="error">{error}</Notice>}
   </div>;
 }
