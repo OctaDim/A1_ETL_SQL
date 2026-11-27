@@ -110,7 +110,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
       </AttentionValue>
       <Timing milliseconds={receipt.result.db_elapsed_ms} />
       {mayRead && <button className="button small secondary" type="button"
-        onClick={(event) => setSelection(receipt.result.data.file_id, event.currentTarget)}>Открыть файл</button>}
+        onClick={(event) => setSelection(receipt.result.data.file_id, event.currentTarget)}>Отчет по файлу</button>}
     </Notice>}
     {mayRead && <section className="surface">
       <div className="surface-head">

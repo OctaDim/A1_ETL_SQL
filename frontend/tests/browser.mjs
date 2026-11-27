@@ -259,6 +259,10 @@ try {
   assert.ok([201, 202].includes(intakeResponse.status()));
   const receipt = (await intakeResponse.json()).data;
   assert.match(receipt.file_id, /^[a-f0-9]{32}$/);
+  await page.getByRole("button", { name: "Отчет по файлу", exact: true }).click();
+  const uploadedReport = page.getByRole("region", { name: "Отчёт по файлу" });
+  await uploadedReport.getByText(receipt.file_id, { exact: true }).waitFor();
+  await uploadedReport.getByRole("button", { name: "Закрыть", exact: true }).click();
   const detail = (partnerId) => page.request.post(bff + "app/partner-file", {
     headers, data: { params: { file_id: receipt.file_id }, partnerId },
   });
