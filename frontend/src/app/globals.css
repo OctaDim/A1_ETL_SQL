@@ -335,8 +335,18 @@ tbody tr.airflow-run-manual { background: var(--amber-wash); }
 tbody tr.airflow-run-manual:hover { background: #ffebc6; }
 tbody tr.airflow-run-manual[data-selected="true"] { background: #ffe2b1; }
 tbody tr.airflow-run-manual[data-selected="true"] td:first-child { box-shadow: inset 3px 0 var(--amber); }
-.run-mode { display: inline-flex; color: var(--muted); }
-.airflow-run-manual .run-mode { color: var(--amber); }
+.run-mode {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  inline-size: 1.875rem;
+  block-size: 1.875rem;
+  border-radius: .4rem;
+  background: var(--blue-wash);
+  color: var(--blue);
+}
+.run-mode svg { inline-size: 1.375rem; block-size: 1.375rem; }
+.airflow-run-manual .run-mode { background: var(--surface); color: var(--amber); }
 td.numeric, th.numeric { text-align: end; font-variant-numeric: tabular-nums; }
 td .id { min-width: 7rem; max-width: 18rem; }
 td .file-link { min-inline-size: 10rem; }

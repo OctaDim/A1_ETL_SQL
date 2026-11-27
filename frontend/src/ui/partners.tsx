@@ -117,7 +117,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
         <div><h2>Загрузки партнёра</h2><code className="context-code">{partnerLabel(user.partnerId ?? partnerId, demo)}</code></div>
         <div className="actions"><Timing milliseconds={files.value?.db_elapsed_ms} />
           <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
-            <Icon name="refresh" />Обновить
+            <Icon name="refresh" />Обновить список
           </button>
         </div>
       </div>

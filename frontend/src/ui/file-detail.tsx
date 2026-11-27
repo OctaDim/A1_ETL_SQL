@@ -81,10 +81,10 @@ function FileReport({ id, attemptId, partnerId, revision }: {
   const base = { file_id: id, ...(attemptId === undefined ? {} : { attempt_id: String(attemptId) }) };
   const report = useOperation<Report>("partner-file-report", {
     ...base, limit: String(PAGE_SIZE), summary_offset: String(summaryOffset), rejection_offset: String(rejectionOffset),
-  }, { partnerId, revision });
+  }, { partnerId, revision, keepDataOnRefresh: true });
   const records = useOperation<CallRow[]>("partner-file-records", {
     ...base, limit: String(PAGE_SIZE), offset: String(recordOffset),
-  }, { partnerId, revision });
+  }, { partnerId, revision, keepDataOnRefresh: true });
   const result = report.value?.data;
 
   return <div className="file-report">
@@ -151,7 +151,7 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
   const [attemptId, setAttemptId] = useState<number>();
   const detail = useOperation<FileDetails>("partner-file", {
     file_id: id, limit: String(PAGE_SIZE), offset: String(offset),
-  }, { partnerId, revision });
+  }, { partnerId, revision, keepDataOnRefresh: true });
   const value = detail.value?.data;
   const waiting = received && detail.error instanceof BrowserError && detail.error.status === 404;
   const retry = () => setRevision((current) => current + 1);

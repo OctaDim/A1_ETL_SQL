@@ -1,11 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { BrowserError } from "./client";
 
-type IconName = "files" | "report" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "hand" | "out" | "chevron" | "refresh" | "arrow";
+type IconName = "files" | "report" | "pipeline" | "api" | "key" | "upload" | "run" | "clock" | "out" | "chevron" | "refresh" | "arrow";
 
 const iconSymbols: Record<IconName, string> = {
   files: "▤", report: "▥", pipeline: "⇄", api: "‹›", key: "⌑", upload: "↑", run: "▷", clock: "◷",
-  hand: "☞", out: "↗", chevron: "›", refresh: "↻", arrow: "→",
+  out: "↗", chevron: "›", refresh: "↻", arrow: "→",
 };
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {

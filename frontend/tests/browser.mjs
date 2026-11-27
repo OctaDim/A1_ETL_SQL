@@ -519,8 +519,18 @@ try {
   const runButton = selectedRun.getByRole("button", { name: runId, exact: true, pressed: true });
   await runButton.waitFor();
   const scheduledRun = runHistory.getByRole("row").filter({ hasText: scheduledId });
-  assert.equal(await selectedRun.getByRole("cell", { name: "Ручной запуск", exact: true }).locator(".icon").innerText(), "☞");
-  assert.equal(await scheduledRun.getByRole("cell", { name: "Запуск по расписанию", exact: true }).locator(".icon").innerText(), "◷");
+  const manualIcon = selectedRun.getByRole("cell", { name: "Ручной запуск", exact: true }).locator("svg");
+  const scheduledIcon = scheduledRun.getByRole("cell", { name: "Запуск по расписанию", exact: true }).locator("svg");
+  assert.equal(await manualIcon.locator("circle").count(), 0);
+  assert.equal(await scheduledIcon.locator("circle").count(), 1);
+  for (const icon of [manualIcon, scheduledIcon]) {
+    const { width, height } = await icon.boundingBox();
+    assert.deepEqual({ width, height }, { width: 22, height: 22 });
+  }
+  for (const row of [selectedRun, scheduledRun]) {
+    const { height } = await row.boundingBox();
+    assert.ok(height >= 40 && height <= 48);
+  }
   assert.ok(await selectedRun.evaluate((row) => row.classList.contains("airflow-run-manual")));
   assert.notEqual(await selectedRun.evaluate((row) => getComputedStyle(row).backgroundColor),
     await scheduledRun.evaluate((row) => getComputedStyle(row).backgroundColor));
@@ -638,13 +648,41 @@ try {
   });
   assert.equal(partialQuality.status(), 200);
   assert.equal((await partialQuality.json()).data.accepted, 1);
-  stage = "нулевое число изменений начислений без акцента";
-  await page.route((url) => url.pathname === bff + "app/partner-file-report", (route) =>
-    route.fulfill({ json: { ...qualityResponse, data: { ...payload, changed: 0 } } }), { times: 1 });
-  await report.getByRole("button", { name: "Обновить статус" }).click();
+  stage = "обновление статуса сохраняет отчёт и позицию прокрутки";
+  const reportPaths = ["partner-file", "partner-file-report", "partner-file-records"].map((operation) => bff + "app/" + operation);
+  const matchReport = (url) => reportPaths.includes(url.pathname);
+  const { promise: refreshGate, resolve: releaseRefresh } = Promise.withResolvers();
+  await page.route(matchReport, async (route, request) => {
+    await refreshGate;
+    if (new URL(request.url()).pathname === bff + "app/partner-file-report") {
+      await route.fulfill({ json: { ...qualityResponse, data: { ...payload, changed: 0 } } });
+    } else {
+      await route.continue();
+    }
+  });
+  const refreshStatus = report.getByRole("button", { name: "Обновить статус" });
+  await refreshStatus.evaluate((button) => button.scrollIntoView({ block: "start" }));
+  const beforeRefresh = await page.evaluate(() => window.scrollY);
+  assert.ok(beforeRefresh > 0);
+  const refreshStarted = page.waitForRequest((request) => reportPaths[0] === new URL(request.url()).pathname);
+  try {
+    await refreshStatus.click();
+    await refreshStarted;
+    const duringRefresh = await page.evaluate(() => new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)))));
+    assert.equal(duringRefresh, beforeRefresh);
+    assert.ok(await changedMetric.isVisible());
+    assert.equal(await changedMetric.locator("dd").innerText(), "1");
+    assert.ok(await report.getByRole("table", { name: "Принятые записи" }).isVisible());
+  } finally {
+    releaseRefresh();
+  }
   const unchangedMetric = changedMetric.filter({ has: page.getByText("0", { exact: true }) });
   await unchangedMetric.waitFor();
   assert.equal(await unchangedMetric.getAttribute("class"), null);
+  assert.equal(await page.evaluate(() => window.scrollY), beforeRefresh);
+  await page.unroute(matchReport);
+  await page.getByRole("button", { name: "Обновить список", exact: true }).waitFor();
   stage = "предупреждение после завершения проверки прерванной загрузки";
   await login("specialist-a1");
   await brokenFile.click();

@@ -7,7 +7,7 @@ export type QueryResult<T> =
   | { key: string; value?: never; error?: never; loading: true };
 
 export function useQuery<T>(
-  key: string, loader: (signal: AbortSignal) => Promise<T>, { enabled = true, pollMs = 0 } = {},
+  key: string, loader: (signal: AbortSignal) => Promise<T>, { enabled = true, pollMs = 0, revision = 0 } = {},
 ): QueryResult<T> {
   const [result, setResult] = useState<QueryResult<T> | null>(null);
 
@@ -35,23 +35,22 @@ export function useQuery<T>(
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [enabled, key, loader, pollMs]);
+  }, [enabled, key, loader, pollMs, revision]);
 
   return enabled && result?.key === key ? result : { key, loading: true };
 }
 
 export function useOperation<T>(
-  operation: string, params: Params = {}, { partnerId, revision = 0, enabled = true }: {
-    partnerId?: string; revision?: number; enabled?: boolean;
+  operation: string, params: Params = {}, { partnerId, revision = 0, enabled = true, keepDataOnRefresh = false }: {
+    partnerId?: string; revision?: number; enabled?: boolean; keepDataOnRefresh?: boolean;
   } = {},
 ) {
   const serialized = JSON.stringify(params);
   const load = useCallback((signal: AbortSignal) => execute<T>(
     operation, { params: JSON.parse(serialized) as Params, partnerId, signal },
   ), [operation, partnerId, serialized]);
-  return useQuery<AppResult<T>>(
-    [operation, partnerId, serialized, revision].join("|"), load, { enabled },
-  );
+  const key = [operation, partnerId, serialized].join("|");
+  return useQuery<AppResult<T>>(keepDataOnRefresh ? key : key + "|" + revision, load, { enabled, revision });
 }
 
 export function useEndpoint<T>(
