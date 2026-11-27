@@ -452,7 +452,7 @@ try {
   assert.ok(partnerField.x + partnerField.width < fromField.x && fromField.x + fromField.width < toField.x);
   const filterBottom = partnerField.y + partnerField.height;
   assert.ok([fromField, toField].every((field) => Math.abs(field.y + field.height - filterBottom) < 1));
-  assert.ok(Math.abs(choicesBox.x - partnerField.x) < 1 && choicesBox.y < partnerField.y);
+  assert.ok(Math.abs(choicesBox.x - partnerField.x) < 1 && choicesBox.y > filterBottom);
   const reportButtons = reportChoices.getByRole("button");
   assert.deepEqual(await reportButtons.allTextContents(), [
     "Файлы", "Попытки и качество", "Успешные записи", "Витрина начислений", "История корректировок",
@@ -739,6 +739,15 @@ try {
   assert.equal(await addedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor),
     await acceptedMetric.evaluate((metric) => getComputedStyle(metric).backgroundColor));
   assert.equal(await correctedMetric.evaluate((metric) => metric.classList.contains("metric-info")), false);
+  const viewportSize = page.viewportSize();
+  await page.setViewportSize({ width: 950, height: viewportSize.height });
+  assert.ok(await correctedMetric.getByRole("button").evaluate((button) =>
+    button.getBoundingClientRect().height > Number.parseFloat(getComputedStyle(button).lineHeight)));
+  const counterBottoms = await report.locator(".metrics dd").evaluateAll((counts) =>
+    counts.map((count) => count.getBoundingClientRect().bottom));
+  assert.equal(counterBottoms.length, 5);
+  assert.ok(Math.max(...counterBottoms) - Math.min(...counterBottoms) < 1);
+  await page.setViewportSize(viewportSize);
   const addedCount = addedMetric.locator("dd");
   await addedCount.scrollIntoViewIfNeeded();
   const { x: countX, y: countY, height: countHeight } = await addedCount.boundingBox();
@@ -747,6 +756,12 @@ try {
   const addedCall = changesDialog.getByRole("table", { name: "Изменения начислений" })
     .getByRole("row").filter({ hasText: firstCall });
   await addedCall.getByRole("cell", { name: "Добавлено", exact: true }).waitFor();
+  await addedCall.getByText("Показать", { exact: true }).click();
+  const addedParameters = changesDialog.getByRole("table", { name: "Параметры начисления", exact: true });
+  assert.deepEqual(await addedParameters.getByRole("columnheader").allTextContents(), ["Параметр", "До", "После"]);
+  const addedAmount = addedParameters.getByRole("row").filter({ hasText: "Сумма начисления" }).getByRole("cell");
+  assert.equal(await addedAmount.nth(1).innerText(), "—");
+  assert.equal(Number(await addedAmount.nth(2).innerText()), 2.5);
   await page.keyboard.press("Escape");
   await changesDialog.waitFor({ state: "hidden" });
   await correctedMetric.getByRole("button").click();
@@ -811,6 +826,19 @@ try {
   assert.equal(await correctedMetric.locator("dt").evaluate((label) => getComputedStyle(label).color), "rgb(35, 78, 121)");
   assert.equal(await page.evaluate(() => window.scrollY), beforeRefresh);
   await page.unroute(matchReport);
+  stage = "старое и новое значения корректировки показаны в одной строке";
+  await page.route((url) => url.pathname === bff + "app/partner-file-history", (route) =>
+    route.fulfill({ json: {
+      data: [{ line_number: 2, call_id: firstCall, changed_at: "2026-11-01T09:00:00Z", kind: "corrected",
+        previous_values: { cost: "10.00" }, new_values: { cost: "12.00" } }],
+      db_elapsed_ms: 1,
+    } }), { times: 1 });
+  await correctedMetric.getByRole("button").click();
+  await correctedDialog.getByText("Показать", { exact: true }).click();
+  const correctedAmount = correctedDialog.getByRole("table", { name: "Параметры начисления", exact: true })
+    .getByRole("row").filter({ hasText: "Сумма начисления" });
+  assert.deepEqual(await correctedAmount.getByRole("cell").allTextContents(), ["Сумма начисления", "10.00", "12.00"]);
+  await correctedDialog.getByRole("button", { name: "Закрыть", exact: true }).click();
   stage = "предупреждение после завершения проверки прерванной загрузки";
   await login("specialist-a1");
   await brokenFile.click();

@@ -1,8 +1,8 @@
 import { useState, type Ref } from "react";
 import { formatTime } from "./calendar";
+import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { BrowserError } from "./client";
 import { AttentionValue, ErrorNotice, Modal, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
-import { JsonValues } from "./json-values";
 import { useOperation } from "./query";
 
 export const PAGE_SIZE = 20;
@@ -75,10 +75,9 @@ type Report = AttemptRow & {
 };
 
 type ChangeKind = "created" | "corrected";
-type ChargeValues = { cost: Money };
 type ChargeChange = {
   line_number: number; call_id: string; changed_at: string; kind: ChangeKind;
-  previous_values: ChargeValues | null; new_values: ChargeValues;
+  previous_values: ChargeSnapshot | null; new_values: ChargeSnapshot;
 };
 
 function ChangeMetric({ label, count, highlight = false, show }: {
@@ -112,12 +111,8 @@ function FileChanges({ id, attemptId, partnerId, kind }: {
           { label: "Операция", cell: (row) => row.kind === "created" ? "Добавлено" : "Скорректировано" },
           { label: "Время изменения", cell: (row) => formatTime(row.changed_at) },
           { label: "До", numeric: true, cell: (row) => row.previous_values?.cost ?? "—" },
-          { label: "После", numeric: true, cell: (row) => row.new_values.cost },
-          { label: "Значения", cell: (row) => <details className="inline-details">
-            <summary>Показать</summary>
-            {row.previous_values && <><p>До изменения</p><pre><JsonValues value={row.previous_values} /></pre></>}
-            <p>После изменения</p><pre><JsonValues value={row.new_values} /></pre>
-          </details> },
+          { label: "После", numeric: true, cell: (row) => row.new_values.cost ?? "—" },
+          { label: "Значения", cell: (row) => <ChargeComparison before={row.previous_values} after={row.new_values} /> },
         ]} />
       <Pager offset={offset} size={PAGE_SIZE} count={changes.value.data.length} onChange={setOffset} />
     </>}

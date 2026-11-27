@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { apiDateRange, defaultReportDateRange, formatTime } from "./calendar";
+import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { can, execute, partnerLabel, type AppResult, type Params, type PartnerChoices, type User } from "./client";
 import { AttentionValue, ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { DateFilter } from "./date-picker";
 import { callColumns, FileDetail, FileStatus, PAGE_SIZE, type AttemptRow, type CallRow, type FileRow } from "./file-detail";
-import { JsonValues } from "./json-values";
 import { useEndpoint, useOperation } from "./query";
 import { useDetailSelection } from "./use-detail-selection";
 
@@ -138,7 +138,7 @@ export function Partners({ user, demo }: { user: User; demo: boolean }) {
 type MartRow = CallRow & { id: number; status: string; source_file: string };
 type HistoryRow = {
   id: number; call_id: string; start_time: string; edited: string | null; created: string;
-  source_file: string; previous_values: unknown; new_values: unknown;
+  source_file: string; previous_values: ChargeSnapshot | null; new_values: ChargeSnapshot;
 };
 
 const views = {
@@ -188,11 +188,8 @@ function reportTable(view: View, rows: ReportRow[], onSelect: SelectFile, select
         { label: "Вызов", cell: (row) => <code>{row.call_id}</code> },
         { label: "Дата звонка", cell: (row) => formatTime(row.start_time) },
         { label: "Дата изменения", cell: (row) => formatTime(row.edited ?? row.created) },
-        { label: "Корректировка", cell: (row) => <details className="inline-details">
-          <summary>Показать изменения</summary>
-          <p>До изменения</p><pre><JsonValues value={row.previous_values} /></pre>
-          <p>После изменения</p><pre><JsonValues value={row.new_values} /></pre>
-        </details> },
+        { label: "Корректировка", cell: (row) => <ChargeComparison label="Показать изменения"
+          before={row.previous_values} after={row.new_values} /> },
         { label: "Файл", cell: (row) => <button type="button" className="text-button"
           onClick={(event) => onSelect(row.source_file, event.currentTarget)}>Отчет по файлу</button> },
       ]} />;
@@ -241,13 +238,6 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
       <ErrorNotice error={partners.error} />
       {partners.value && partners.value.partners.length === 0 && <Notice>Партнёры не настроены.</Notice>}
       {partnerId && <>
-        <fieldset className="report-choices">
-          <legend>Вид отчёта</legend>
-          <div className="actions">
-            {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
-              aria-pressed={item === view} onClick={() => selectReport(item)}>{views[item].title}</button>)}
-          </div>
-        </fieldset>
         <DateFilter key={view} value={range} scope={{
           report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,
         }} beforeDates={
@@ -265,6 +255,13 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
               onChange={(event) => setDraftFilter(event.target.value)} maxLength={128} />
           </label>}
         </DateFilter>
+        <fieldset className="report-choices">
+          <legend>Вид отчёта</legend>
+          <div className="actions">
+            {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
+              aria-pressed={item === view} onClick={() => selectReport(item)}>{views[item].title}</button>)}
+          </div>
+        </fieldset>
         {report.loading && <Notice>Загружаем отчёт…</Notice>}
         <ErrorNotice error={report.error} onRetry={() => setRevision((value) => value + 1)} />
         {report.value && <>
