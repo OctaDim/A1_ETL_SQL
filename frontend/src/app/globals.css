@@ -200,6 +200,29 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .context-code, .file-id { display: block; margin-block-start: .25rem; color: var(--muted); }
 .detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-block-end: 1rem; color: var(--muted); font-size: .87rem; }
 .actions, .dialog-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.report-export-popover {
+  position: fixed;
+  inline-size: 8rem;
+  padding: .25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .4rem;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 .35rem 1rem #10232724;
+}
+.report-export-popover:popover-open { display: grid; }
+.report-export-popover .button { justify-content: flex-start; }
+.report-export-popover .button:hover:not(:disabled) { background: var(--canvas); }
+@supports (position-area: block-end span-inline-start) {
+  .report-export-popover {
+    inset: auto;
+    margin: .25rem 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    justify-self: end;
+    align-self: start;
+  }
+}
 .etl-actions { justify-content: flex-end; margin-inline-start: auto; padding: .2rem; gap: .35rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .airflow-mark { flex: none; inline-size: 1.1em; block-size: 1.1em; }
 .processing-actions { margin-block: .8rem 1rem; }

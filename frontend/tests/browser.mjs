@@ -317,7 +317,15 @@ try {
   await firstListedFile.filter({ hasText: olderFile.filename }).waitFor();
 
   stage = "CSV списка выгружает обе страницы, окно E-mail сообщает об отсутствующих настройках";
+  const listExport = partnerPanel.getByRole("button", { name: "Выгрузить", exact: true });
   const exportCsv = partnerPanel.getByRole("button", { name: "CSV", exact: true });
+  assert.equal(await exportCsv.isVisible(), false);
+  await listExport.focus();
+  await page.keyboard.press("Enter");
+  await exportCsv.waitFor({ state: "visible" });
+  await page.keyboard.press("Escape");
+  await exportCsv.waitFor({ state: "hidden" });
+  await listExport.click();
   assert.equal(await exportCsv.locator('svg[aria-hidden="true"]').count(), 1);
   const exportCalls = [];
   const trackExport = (request) => {
@@ -327,8 +335,10 @@ try {
   await installSavePicker(page, true);
   await exportCsv.click();
   await page.waitForFunction(() => window.a1SaveTest.opened);
+  await exportCsv.waitFor({ state: "hidden" });
   assert.equal(exportCalls.length, 0);
   await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  await listExport.click();
   await exportCsv.click();
   const fallback = page.getByRole("dialog", { name: "Выбор места сохранения" });
   await fallback.getByRole("button", { name: "Скачать", exact: true }).waitFor();
@@ -337,6 +347,7 @@ try {
   page.off("request", trackExport);
 
   await installSavePicker(page);
+  await listExport.click();
   await exportCsv.click();
   await page.waitForFunction(() => window.a1SaveTest.saved);
   const { contents: exportedFiles, suggestedName: csvName } = await page.evaluate(() => window.a1SaveTest);
@@ -344,6 +355,7 @@ try {
   assert.match(exportedFiles, /Партнёр.+ID файла/);
   assert.ok(exportedFiles.includes(olderFile.file_id));
   for (const { file_id } of preExisting) assert.ok(exportedFiles.includes(file_id));
+  await listExport.click();
   await partnerPanel.getByRole("button", { name: "E-MAIL", exact: true }).click();
   const emailDialog = page.getByRole("dialog", { name: "Отправка отчёта по E-mail" });
   await emailDialog.getByText("Отправка невозможна. SMTP-сервер и e-mail партнёра не заданы в конфигурации.").waitFor();
@@ -724,6 +736,8 @@ try {
   await verifyFileListRefresh(page, refreshFiles, [latestFile, latestHeading]);
   stage = "PDF выбранного отчёта скачивается из карточки файла";
   await installSavePicker(page);
+  assert.equal(await report.getByRole("button", { name: "Обновить статус" }).locator('.icon[aria-hidden="true"]').innerText(), "↻");
+  await report.getByRole("button", { name: "Выгрузить", exact: true }).click();
   await report.getByRole("button", { name: "PDF", exact: true }).click();
   await page.waitForFunction(() => window.a1SaveTest.saved);
   const { contents: pdfContents, suggestedName: pdfName } = await page.evaluate(() => window.a1SaveTest);

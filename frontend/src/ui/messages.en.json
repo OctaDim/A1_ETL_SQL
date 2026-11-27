@@ -121,6 +121,7 @@
   "Размер, Б": "Size, B",
   "Загрузки партнёра": "Partner uploads",
   "Обновить список": "Refresh list",
+  "Выгрузить": "Export",
   "Отправка отчёта по E-mail": "Send report by email",
   "Проверяем настройки отправки…": "Checking delivery settings…",
   "Отправка невозможна. SMTP-сервер и e-mail партнёра не заданы в конфигурации.": "Email is unavailable. The SMTP server and partner email address are missing from the configuration.",

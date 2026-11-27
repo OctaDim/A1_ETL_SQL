@@ -2,7 +2,7 @@ import { useState, type Ref } from "react";
 import { formatTime } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { BrowserError } from "./client";
-import { AttentionValue, ErrorNotice, Modal, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
+import { AttentionValue, ErrorNotice, Icon, Modal, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
 import { useOperation } from "./query";
 import { useI18n } from "./i18n";
 import { ReportExportActions } from "./report-export-actions";
@@ -229,7 +229,9 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
       <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">{value?.filename ?? t("Отчёт по файлу")}</h2>
         <code className="file-id">{id}</code></div>
       <div className="actions">
-        <button type="button" className="button secondary small" onClick={retry}>{t("Обновить статус")}</button>
+        <button type="button" className="button secondary small" onClick={retry}>
+          <Icon name="refresh" />{t("Обновить статус")}
+        </button>
         <button type="button" className="button secondary small" onClick={onClose}>{t("Закрыть")}</button>
         <ReportExportActions scope={{ kind: "file", fileId: id, partnerId, attemptId: attemptId ?? value?.latest_attempt ?? undefined }}
           disabled={!value} />

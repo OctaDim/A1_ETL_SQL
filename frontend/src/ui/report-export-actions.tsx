@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { reportFilename, type ReportScope } from "../report-scope";
 import { BrowserError, postJson, requestJson } from "./client";
 import { ErrorNotice, Modal, Notice } from "./components";
@@ -34,6 +34,8 @@ function MailIcon() {
 
 export function ReportExportActions({ scope, disabled }: { scope: ReportScope; disabled?: boolean }) {
   const { locale, t } = useI18n();
+  const exportId = useId();
+  const exportPopup = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [downloadError, setDownloadError] = useState<Error>();
   const [browserDownload, setBrowserDownload] = useState<Format>();
@@ -122,11 +124,27 @@ export function ReportExportActions({ scope, disabled }: { scope: ReportScope; d
 
   const dismissible = email?.step !== "loading" && !busy;
   const missing = email?.step === "unavailable" ? email.missing : [];
+
+  function choose(action: Format | "email") {
+    exportPopup.current?.hidePopover();
+    if (action === "email") void preview();
+    else void download(action);
+  }
+
   return <>
-    <button className="button secondary small" type="button" disabled={disabled || busy} onClick={() => download("pdf")}><DiskIcon />PDF</button>
-    <button className="button secondary small" type="button" disabled={disabled || busy} onClick={() => download("csv")}><DiskIcon />CSV</button>
-    <button className="button secondary small" type="button" aria-haspopup="dialog" disabled={disabled || busy}
-      onClick={preview}><MailIcon />E-MAIL</button>
+    <button className="button secondary small" type="button" disabled={disabled || busy} popoverTarget={exportId}>
+      {t("Выгрузить")}
+      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
+        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m2.5 4.5 3.5 3.5 3.5-3.5" />
+      </svg>
+    </button>
+    <div ref={exportPopup} id={exportId} popover="auto" className="report-export-popover" role="group" aria-label={t("Выгрузить")}>
+      <button className="button small" type="button" disabled={disabled || busy} onClick={() => choose("pdf")}><DiskIcon />PDF</button>
+      <button className="button small" type="button" disabled={disabled || busy} onClick={() => choose("csv")}><DiskIcon />CSV</button>
+      <button className="button small" type="button" aria-haspopup="dialog" disabled={disabled || busy}
+        onClick={() => choose("email")}><MailIcon />E-MAIL</button>
+    </div>
     <ErrorNotice error={downloadError} />
     <Modal title={t("Выбор места сохранения")} open={browserDownload !== undefined} onClose={() => setBrowserDownload(undefined)}>
       <p>{t("Включите в настройках браузера запрос места сохранения для каждого файла. Затем нажмите «Скачать».")}</p>
