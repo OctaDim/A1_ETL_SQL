@@ -220,6 +220,15 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
   const latest = view === "files" ? (report.value?.data as FileRow[] | undefined)?.[0]?.file_id : undefined;
   const selected = selection === undefined ? latest ?? null : selection;
 
+  function selectReport(next: View) {
+    if (next === view) return;
+    setView(next);
+    setFilter("");
+    setDraftFilter("");
+    setOffset(0);
+    setSelection(undefined);
+  }
+
   return <div className="workspace-grid" hidden={!active}>
     <section className="surface">
       <div className="surface-head"><h2>Отчёты по файлам партнёров</h2><div className="actions">
@@ -238,11 +247,10 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
           }}>
             {partners.value?.partners.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>
-          <label>Отчёт<select value={view} onChange={(event) => {
-            setView(event.target.value as View); setFilter(""); setDraftFilter(""); setOffset(0); setSelection(undefined);
-          }}>
-            {(Object.keys(views) as View[]).map((item) => <option value={item} key={item}>{views[item].title}</option>)}
-          </select></label>
+          <div className="actions" role="group" aria-label="Отчёт">
+            {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
+              aria-pressed={item === view} onClick={() => selectReport(item)}>{views[item].title}</button>)}
+          </div>
         </div>
         <DateFilter key={view} value={range} scope={{
           report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,

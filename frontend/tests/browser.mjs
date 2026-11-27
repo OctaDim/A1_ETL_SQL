@@ -440,9 +440,20 @@ try {
     assert.ok(await date.evaluate((input) =>
       input.getBoundingClientRect().left > input.labels[0].getBoundingClientRect().right));
   }
-  const reportPicker = page.locator(".report-selectors select").first();
-  await reportPicker.locator("option").nth(1).waitFor({ state: "attached" });
-  assert.deepEqual(await reportPicker.locator("option").allTextContents(), ["local-demo-a", "local-demo-b"]);
+  const partnerPicker = page.getByRole("combobox", { name: "Партнёр", exact: true });
+  await partnerPicker.locator("option").nth(1).waitFor({ state: "attached" });
+  assert.deepEqual(await partnerPicker.locator("option").allTextContents(), ["local-demo-a", "local-demo-b"]);
+  const reportChoices = page.getByRole("group", { name: "Отчёт", exact: true });
+  const reportButtons = reportChoices.getByRole("button");
+  assert.deepEqual(await reportButtons.allTextContents(), [
+    "Файлы", "Попытки и качество", "Успешные записи", "Витрина начислений", "История корректировок",
+  ]);
+  assert.equal(await reportChoices.getByRole("button", { pressed: true }).innerText(), "Файлы");
+  assert.ok(await reportButtons.evaluateAll((buttons) => {
+    const positions = buttons.map((button) => button.getBoundingClientRect());
+    return positions.every(({ left, top }, index) => index === 0 ||
+      (left > positions[index - 1].left && Math.abs(top - positions[0].top) < 1));
+  }));
   const latest = (await files({ order: "newest", limit: "1" }, "local-demo"))[0];
   const firstFile = page.getByRole("table", { name: "Файлы" }).locator('tbody tr[data-selected="true"]');
   const report = page.getByRole("region", { name: "Отчёт по файлу" });
@@ -619,7 +630,8 @@ try {
 
   stage = "календарь успешных звонков учитывает введённый ID абонента";
   await sections.getByRole("button", { name: "Отчёты по файлам партнёров", exact: true }).click();
-  await page.locator(".report-selectors select").nth(1).selectOption("calls");
+  await reportChoices.getByRole("button", { name: "Успешные записи", exact: true }).click();
+  assert.equal(await reportChoices.getByRole("button", { pressed: true }).innerText(), "Успешные записи");
   await page.locator('input[name="reportFilter"]').fill(subscriber);
   const callFrom = page.locator('#panel-etl input[name="from"]');
   await callFrom.fill("2026-11-15");
