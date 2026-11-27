@@ -507,7 +507,7 @@ try {
   stage = "последний запуск выбран по умолчанию, видны шаги и попытки DAG";
   await login("specialist-a1");
   const historyPath = (url) => url.pathname === bff + "airflow/runs";
-  const scheduledId = "scheduled__test-" + tag;
+  let scheduledId = "scheduled__test-" + tag;
   await page.route(historyPath, async (route) => {
     const response = await route.fetch();
     const history = await response.json();
@@ -541,6 +541,17 @@ try {
   await runDetail.getByText(runId, { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.scrollY), scrollBefore);
   assert.ok(await airflowsButton.evaluate((button) => document.activeElement === button));
+  stage = "ручное обновление списка запусков Airflow";
+  const refreshRuns = airflowPanel.getByRole("button", { name: "Обновить список", exact: true });
+  const runsTitle = airflowPanel.getByRole("heading", { name: "Запуски Airflow", exact: true });
+  assert.ok((await refreshRuns.boundingBox()).x > (await runsTitle.boundingBox()).x);
+  scheduledId += "-refreshed";
+  const refreshedHistory = page.waitForResponse((response) =>
+    historyPath(new URL(response.url())) && response.request().method() === "GET", { timeout: 3500 });
+  await refreshRuns.click();
+  assert.equal((await refreshedHistory).status(), 200);
+  await runHistory.getByRole("button", { name: scheduledId, exact: true }).waitFor();
+  await runDetail.getByText(runId, { exact: true }).waitFor();
   await runButton.click();
   await waitForDetailHeading(page, runDetail.getByRole("heading", { name: "Сведения о запуске" }));
   await page.unroute(historyPath);

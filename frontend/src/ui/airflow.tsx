@@ -64,8 +64,11 @@ export function AirflowPanel({ active, read, trigger }: {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<Error>();
   const historyPath = "airflow/runs?limit=" + PAGE_SIZE + "&offset=" + offset;
-  const history = useEndpoint<{ runs: Run[]; total: number }>(historyPath, { enabled: active && read, pollMs: 6000, revision });
+  const history = useEndpoint<{ runs: Run[]; total: number }>(historyPath, {
+    enabled: active && read, pollMs: 6000, revision, keepDataOnRefresh: true,
+  });
   const selected = selection === undefined ? history.value?.runs[0]?.id : selection;
+  const refreshHistory = () => setRevision((value) => value + 1);
 
   async function start() {
     if (running) return;
@@ -79,7 +82,7 @@ export function AirflowPanel({ active, read, trigger }: {
       setCreated(run);
       setSelection(run.id);
       setOffset(0);
-      setRevision((value) => value + 1);
+      refreshHistory();
       setConfirm(false);
     } catch (error) {
       setError(error instanceof Error ? error : new Error("Очередь не запущена."));
@@ -92,6 +95,9 @@ export function AirflowPanel({ active, read, trigger }: {
     <section className="surface" aria-labelledby="airflow-runs-heading">
       <div className="surface-head">
         <div><h2 id="airflow-runs-heading">Запуски Airflow</h2><code className="context-code">partner_charges</code></div>
+        {read && <button className="button secondary small" type="button" onClick={refreshHistory}>
+          <Icon name="refresh" />Обновить список
+        </button>}
       </div>
       {trigger && <ProcessingActions onStart={() => setConfirm(true)} />}
       {created && <Notice tone="success"><strong>Запуск создан</strong> <code>{created.id}</code>
@@ -100,7 +106,7 @@ export function AirflowPanel({ active, read, trigger }: {
       </Notice>}
       {read && <div>
         {history.loading && <Notice>Загружаем историю запусков…</Notice>}
-        <ErrorNotice error={history.error} onRetry={() => setRevision((value) => value + 1)} />
+        <ErrorNotice error={history.error} onRetry={refreshHistory} />
         {history.value && <>
           <Table label="История запусков Airflow" rows={history.value.runs} rowKey={(row) => row.id}
             rowClassName={(row) => row.runType === "manual" ? "airflow-run-manual" : undefined}

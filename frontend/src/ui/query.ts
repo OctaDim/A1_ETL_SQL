@@ -54,8 +54,8 @@ export function useOperation<T>(
 }
 
 export function useEndpoint<T>(
-  path: string, { enabled = true, pollMs = 0, revision = 0 } = {},
+  path: string, { enabled = true, pollMs = 0, revision = 0, keepDataOnRefresh = false } = {},
 ) {
   const load = useCallback((signal: AbortSignal) => requestJson<T>(path, { signal }), [path]);
-  return useQuery<T>([path, revision].join("|"), load, { enabled, pollMs });
+  return useQuery<T>(keepDataOnRefresh ? path : path + "|" + revision, load, { enabled, pollMs, revision });
 }
