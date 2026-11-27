@@ -63,7 +63,7 @@ function fileColumns(onSelect: (id: string) => void, selected?: string | null): 
     </button> },
     { label: "Получен", cell: (row) => formatTime(row.received_at) },
     { label: "Статус", cell: (row) => <Status value={row.state} /> },
-    { label: "Попытка", numeric: true, cell: (row) => row.latest_attempt ?? "—" },
+    { label: "ID последней обработки", numeric: true, cell: (row) => row.latest_attempt ?? "—" },
     { label: "Размер, Б", numeric: true, cell: (row) => row.byte_count },
   ];
 }

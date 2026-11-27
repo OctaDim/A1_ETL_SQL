@@ -335,6 +335,7 @@ try {
   const oracleTiming = page.locator("#panel-etl .timing").filter({ hasText: /^Oracle DB - \d+(?:\.\d+)? мс$/ }).first();
   assert.match(await oracleTiming.locator("strong").innerText(), /^\d+(?:\.\d+)?$/);
   const fileViewport = page.getByRole("region", { name: "Файлы", exact: true });
+  await fileViewport.getByRole("columnheader", { name: "ID последней обработки", exact: true }).waitFor();
   const fileWindow = await fileViewport.evaluate((element) => {
     const rows = element.querySelectorAll("tbody tr");
     const bottom = element.getBoundingClientRect().top + element.clientTop + element.clientHeight;
@@ -438,7 +439,7 @@ try {
   stage = "отчёт по файлу после ETL";
   await login("partner-111");
   const uploads = page.getByRole("table", { name: "Загрузки партнёра" });
-  await uploads.waitFor();
+  await uploads.getByRole("columnheader", { name: "ID последней обработки", exact: true }).waitFor();
   const uploadedFile = uploads.getByRole("button", { name: filename, exact: true });
   for (let nextPage = 1; !(await uploadedFile.count()); nextPage++) {
     const next = page.getByRole("button", { name: "Далее", exact: true });
