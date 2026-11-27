@@ -190,14 +190,16 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onF
     </Modal>
     <p className="hint">
       {t("Файлы отправляются по порядку. ETL проверит формат и содержимое после приёма.")}
-      {limits && <><br />{t("Для каждого партнёра размер одного файла — до {size}. Общий лимит одновременных загрузок на процесс сервиса — {total}. Из этих слотов файлы от {threshold} или с неизвестным размером могут занять до {large}.", {
+      {limitsError && <><br />{t("Не удалось получить текущие лимиты загрузки.")}</>}
+    </p>
+    {limits && <Notice tone="warning">
+      {t("Для каждого партнёра размер одного файла — до {size}. Общий лимит одновременных загрузок на процесс сервиса — {total}. Из этих слотов файлы от {threshold} или с неизвестным размером могут занять до {large}.", {
         size: formatByteLimit(limits.maxFileBytes, locale, t),
         total: limits.maxConcurrentUploads,
         large: limits.maxConcurrentLargeUploads,
         threshold: formatByteLimit(limits.largeFileThresholdBytes, locale, t),
-      })}</>}
-      {limitsError && <><br />{t("Не удалось получить текущие лимиты загрузки.")}</>}
-    </p>
+      })}
+    </Notice>}
     {rows.length > 0 && <div className="upload-results">
       <Table label={t("Результаты загрузки")} rows={rows} rowKey={(row) => row.id} columns={[
         { label: t("Файл"), sort: (row) => row.filename, cell: (row) => <>
