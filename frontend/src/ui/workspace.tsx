@@ -9,6 +9,7 @@ import { ErrorNotice, Icon, Modal, Notice, Table, Tabs } from "./components";
 import { Partners, ReportBrowser } from "./partners";
 import { useEndpoint } from "./query";
 import { useI18n } from "./i18n";
+import { UiHints } from "./ui-hints";
 
 type Tab = "partners" | "etl" | "catalog" | "demo";
 
@@ -43,13 +44,13 @@ export function Workspace() {
   const triggerAirflow = can(user, "airflow.trigger");
   const [logoutError, setLogoutError] = useState<Error>();
 
-  const tabs: { id: Tab; label: string; icon: "files" | "pipeline" | "api" | "key" }[] = [];
-  if (showDemoLogin) tabs.push({ id: "demo", label: t(sections.demo.title), icon: "key" });
+  const tabs: { id: Tab; label: string; icon: "files" | "pipeline" | "api" | "key"; hint: string }[] = [];
+  if (showDemoLogin) tabs.push({ id: "demo", label: t(sections.demo.title), icon: "key", hint: t(sections.demo.description) });
   if (can(user, "partner.upload") || can(user, "partner.upload_all") || can(user, "partner.read")) {
-    tabs.push({ id: "partners", label: t(sections.partners.title), icon: "files" });
+    tabs.push({ id: "partners", label: t(sections.partners.title), icon: "files", hint: t(sections.partners.description) });
   }
-  if (reportPermission || readAirflow || triggerAirflow) tabs.push({ id: "etl", label: "ETL", icon: "pipeline" });
-  if (user) tabs.push({ id: "catalog", label: "API", icon: "api" });
+  if (reportPermission || readAirflow || triggerAirflow) tabs.push({ id: "etl", label: "ETL", icon: "pipeline", hint: t(sections.etl.description) });
+  if (user) tabs.push({ id: "catalog", label: "API", icon: "api", hint: t(sections.catalog.description) });
   const availableTab = user ? defaultTab(user) : showDemoLogin ? "demo" : null;
   const active = tab && tabs.some(({ id }) => id === tab) ? tab : availableTab;
 
@@ -70,7 +71,8 @@ export function Workspace() {
   }
 
   return <>
-    <a href="#workspace" className="skip-link">{t("Перейти к содержимому")}</a>
+    <UiHints />
+    <a href="#workspace" className="skip-link" data-ui-hint={t("Переводит фокус к содержимому текущего раздела, минуя навигацию.")}>{t("Перейти к содержимому")}</a>
     <header className="masthead">
       <div className="masthead-content">
         <div className="brand">
@@ -82,16 +84,16 @@ export function Workspace() {
         <div className="identity">
           {user ? <>
             <span className="identity-name">
-              <span className="identity-role">{t("Ваша роль:") + " "}<strong>{role}</strong></span>
-              {isDemo ? <span className="identity-login"><strong>login:</strong>{" "}<span>{displayedLogin}</span></span>
+              <span className="identity-role" data-ui-hint={t("Роль текущей сессии определяет доступные разделы и операции.")}>{t("Ваша роль:") + " "}<strong>{role}</strong></span>
+              {isDemo ? <span className="identity-login" data-ui-hint={t("Идентификатор учётной записи или партнёра в текущей сессии.")}><strong>login:</strong>{" "}<span>{displayedLogin}</span></span>
                 : user.partnerId && <small>{displayedLogin}</small>}
             </span>
-            <button type="button" className="button top-button" onClick={() => void logout()}>{t("Выйти")}</button>
-          </> : <button type="button" className="button top-button" onClick={() => openLogin()}>{t("Войти")}</button>}
+            <button type="button" className="button top-button" onClick={() => void logout()} data-ui-hint={t("Завершает сессию и закрывает доступ к защищённым разделам.")}>{t("Выйти")}</button>
+          </> : <button type="button" className="button top-button" onClick={() => openLogin()} data-ui-hint={t("Открывает форму входа по логину и паролю.")}>{t("Войти")}</button>}
           <div className="language-switch" role="group" aria-label={t("Язык интерфейса")}>
-            <button type="button" lang="en" aria-label="English" aria-pressed={locale === "en"}
+            <button type="button" lang="en" aria-label="English" data-ui-hint={t("Переключает интерфейс на английский и запоминает выбор.")} aria-pressed={locale === "en"}
               onClick={() => setLocale("en")}>EN</button>
-            <button type="button" lang="ru" aria-label="Русский" aria-pressed={locale === "ru"}
+            <button type="button" lang="ru" aria-label="Русский" data-ui-hint={t("Переключает интерфейс на русский и запоминает выбор.")} aria-pressed={locale === "ru"}
               onClick={() => setLocale("ru")}>RU</button>
           </div>
         </div>
@@ -136,7 +138,12 @@ function ServiceLinks({ services, login, demo }: { services: Session["services"]
   const [target, setTarget] = useState<Session["services"][number]["target"]>();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<Error>();
-  const airflowHint = t("Логин и пароль для Airflow выдаёт администратор установки.");
+  const serviceHints = {
+    airflow: t("Открывает Airflow для просмотра DAG и управления задачами."),
+    dag: t("Открывает DAG partner_charges в Airflow с запусками и шагами обработки."),
+    swagger: t("Открывает интерактивную документацию Swagger с параметрами и примерами запросов."),
+    redoc: t("Открывает справочник ReDoc по контрактам HTTP API и схемам ответов."),
+  };
   const labels = { airflow: t("Перейти в Airflow"), dag: t("Перейти в DAG"), swagger: t("Перейти в Swagger"), redoc: t("Перейти в ReDoc") };
   const selected = services.find((service) => service.target === target);
   const defaultDemo = services.length === 4 && services.every((service) => !service.requireCredentials);
@@ -166,10 +173,10 @@ function ServiceLinks({ services, login, demo }: { services: Session["services"]
   return <>
     <div className="workspace-links" role="group" aria-label={t("Ссылки на сервисы")}>
       {services.map(({ target: service, href, requireCredentials }) => demo || requireCredentials
-        ? <button key={service} type="button" onClick={() => { setTarget(service); setError(undefined); }}>
+        ? <button key={service} type="button" data-ui-hint={serviceHints[service]} onClick={() => { setTarget(service); setError(undefined); }}>
           {labels[service]}<Icon name="out" />
         </button>
-        : <a key={service} href={href} title={service === "airflow" || service === "dag" ? airflowHint : undefined}
+        : <a key={service} href={href} data-ui-hint={serviceHints[service]}
           target="_blank" rel="noreferrer">{labels[service]}<Icon name="out" /></a>)}
     </div>
     <Modal open={Boolean(selected)} title={t(selected?.requireCredentials ? "Подтвердите вход" : "Демонстрационный доступ")} onClose={() => {
@@ -178,8 +185,8 @@ function ServiceLinks({ services, login, demo }: { services: Session["services"]
       <form className="dialog-form" onSubmit={(event) => void proceed(event)}>
         {selected?.requireCredentials ? <>
           <p>{t("Введите учётные данные текущей сессии для перехода.")}</p>
-          <label>{t("Логин")}<input name="login" defaultValue={login} autoComplete="username" required /></label>
-          <label>{t("Пароль")}<input name="password" type="password" autoComplete="current-password" required /></label>
+          <label>{t("Логин")}<input name="login" data-ui-hint={t("Введите логин выданной вам учётной записи.")} defaultValue={login} autoComplete="username" required /></label>
+          <label>{t("Пароль")}<input name="password" data-ui-hint={t("Введите пароль вашей учётной записи. Введённые символы скрыты.")} type="password" autoComplete="current-password" required /></label>
         </> : <Notice tone="warning">
           <p>{t(defaultDemo ? "В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены в конфигурации."
             : "Для этого перехода в деморежиме повторный вход отключён.")}{" "}
@@ -188,8 +195,8 @@ function ServiceLinks({ services, login, demo }: { services: Session["services"]
         </Notice>}
         <ErrorNotice error={error} />
         <div className="dialog-actions">
-          <button className="button secondary" type="button" disabled={opening} onClick={() => setTarget(undefined)}>{t("Отмена")}</button>
-          <button className="button primary" type="submit" disabled={opening}>{opening ? t("Открываем…") : t("Продолжить")}</button>
+          <button className="button secondary" type="button" disabled={opening} onClick={() => setTarget(undefined)} data-ui-hint={t("Закрывает подтверждение и оставляет вас в ETL-API.")}>{t("Отмена")}</button>
+          <button className="button primary" type="submit" disabled={opening} data-ui-hint={t("Подтверждает переход и открывает выбранный сервис в новой вкладке.")}>{opening ? t("Открываем…") : t("Продолжить")}</button>
         </div>
       </form>
     </Modal>
@@ -207,9 +214,9 @@ function EtlWorkspace({ reports, readAirflow, triggerAirflow, demo }: {
     <div className="page-title etl-heading">
       <div><h1>{t(sections.etl.title)}</h1><p>{t(sections.etl.description)}</p></div>
       <div className="actions etl-actions" role="group" aria-label={t("Разделы ETL")}>
-        {reports && <button type="button" className="button secondary" aria-pressed={section === "reports"}
+        {reports && <button type="button" className="button secondary" aria-pressed={section === "reports"} data-ui-hint={t("Показывает файлы партнёров, попытки обработки, качество, начисления и историю корректировок.")}
           onClick={() => setSection("reports")}>{t("Отчёты по файлам партнёров")}<Icon name="report" /></button>}
-        {airflow && <button type="button" className="button secondary" aria-pressed={section === "airflow"}
+        {airflow && <button type="button" className="button secondary" aria-pressed={section === "airflow"} data-ui-hint={t("Показывает запуски DAG, их шаги и попытки, а также доступные команды обработки.")}
           onClick={() => setSection("airflow")}>{t("Отчеты по запускам AIRFLOW")}
           <Image className="airflow-mark" src="/airflow-icon.svg" alt="" width={18} height={18} unoptimized />
         </button>}
@@ -247,14 +254,14 @@ function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
   }
   return <form onSubmit={(event) => void login(event)} className="dialog-form">
     {demo ? <p className="hint">{t("Данные для входа есть в разделе")}{" "}
-      <button type="button" className="text-button" onClick={onDemo}>«{t(sections.demo.title)}»</button>.</p>
+      <button type="button" className="text-button" onClick={onDemo} data-ui-hint={t("Открывает список демонстрационных учётных записей.")}>«{t(sections.demo.title)}»</button>.</p>
       : <p className="hint">{t("Логин и пароль выдаёт администратор установки.")}</p>}
-    <label>{t("Логин")}<input name="login" autoComplete="username" defaultValue={prefill?.login} required /></label>
-    <label>{t("Пароль")}<input name="password" type="password" autoComplete="current-password" defaultValue={prefill?.password} required /></label>
+    <label>{t("Логин")}<input name="login" data-ui-hint={t("Введите логин выданной вам учётной записи.")} autoComplete="username" defaultValue={prefill?.login} required /></label>
+    <label>{t("Пароль")}<input name="password" data-ui-hint={t("Введите пароль вашей учётной записи. Введённые символы скрыты.")} type="password" autoComplete="current-password" defaultValue={prefill?.password} required /></label>
     <ErrorNotice error={error} />
     <div className="dialog-actions">
-      <button type="button" className="button secondary" onClick={onCancel}>{t("Отмена")}</button>
-      <button type="submit" className="button primary" disabled={loading}>{loading ? t("Входим…") : t("Войти")}</button>
+      <button type="button" className="button secondary" onClick={onCancel} data-ui-hint={t("Закрывает форму. Сессия входа не создаётся.")}>{t("Отмена")}</button>
+      <button type="submit" className="button primary" disabled={loading} data-ui-hint={t("Проверяет логин и пароль и открывает доступные вашей роли разделы.")}>{loading ? t("Входим…") : t("Войти")}</button>
     </div>
   </form>;
 }
@@ -278,7 +285,7 @@ function DemoCredentials({ onChoose }: { onChoose: (account: DemoAccount) => voi
         { label: t("Логин"), sort: (row) => row.login, cell: (row) => <code>{row.login}</code> },
         { label: "E-mail", sort: (row) => row.email || undefined, cell: (row) => row.email ?? "—" },
         { label: t("Действие"), cell: (row) => <button type="button" className="text-button"
-          onClick={() => onChoose(row)}>{t("Войти")}</button> },
+          onClick={() => onChoose(row)} data-ui-hint={t("Заполняет форму входа тестовыми данными этой учётной записи. Вход подтверждается в форме.")}>{t("Войти")}</button> },
       ]} />
   </section>;
 }

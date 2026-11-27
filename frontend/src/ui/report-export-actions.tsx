@@ -133,7 +133,7 @@ export function ReportExportActions({ scope, disabled }: { scope: ReportScope; d
   }
 
   return <>
-    <button className="button secondary small" type="button" disabled={disabled || busy} popoverTarget={exportId}>
+    <button className="button secondary small" type="button" disabled={disabled || busy} popoverTarget={exportId} data-ui-hint={t("Открывает варианты выгрузки в PDF, CSV и по электронной почте.")}>
       {exportLabel}
       <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
         strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -141,17 +141,17 @@ export function ReportExportActions({ scope, disabled }: { scope: ReportScope; d
       </svg>
     </button>
     <div ref={exportPopup} id={exportId} popover="auto" className="report-export-popover" role="group" aria-label={exportLabel}>
-      <button className="button small" type="button" disabled={disabled || busy} onClick={() => choose("pdf")}><DiskIcon />PDF</button>
-      <button className="button small" type="button" disabled={disabled || busy} onClick={() => choose("csv")}><DiskIcon />CSV</button>
+      <button className="button small" type="button" disabled={disabled || busy} onClick={() => choose("pdf")} data-ui-hint={t("Подготавливает PDF и предлагает выбрать место сохранения.")}><DiskIcon />PDF</button>
+      <button className="button small" type="button" disabled={disabled || busy} onClick={() => choose("csv")} data-ui-hint={t("Подготавливает CSV для анализа и предлагает выбрать место сохранения.")}><DiskIcon />CSV</button>
       <button className="button small" type="button" aria-haspopup="dialog" disabled={disabled || busy}
-        onClick={() => choose("email")}><MailIcon />E-MAIL</button>
+        onClick={() => choose("email")} data-ui-hint={t("Проверяет настройки SMTP и адрес партнёра перед подтверждением отправки.")}><MailIcon />E-MAIL</button>
     </div>
     <ErrorNotice error={downloadError} />
     <Modal title={t("Выбор места сохранения")} open={browserDownload !== undefined} onClose={() => setBrowserDownload(undefined)}>
       <p>{t("Включите в настройках браузера запрос места сохранения для каждого файла. Затем нажмите «Скачать».")}</p>
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => setBrowserDownload(undefined)}>{t("Отмена")}</button>
-        <button type="button" className="button primary" onClick={() => {
+        <button type="button" className="button secondary" onClick={() => setBrowserDownload(undefined)} data-ui-hint={t("Закрывает диалог без скачивания.")}>{t("Отмена")}</button>
+        <button type="button" className="button primary" data-ui-hint={t("Скачивает подготовленный файл через настройки загрузок браузера.")} onClick={() => {
           if (browserDownload) void download(browserDownload, true);
           setBrowserDownload(undefined);
         }}>{t("Скачать")}</button>
@@ -170,11 +170,11 @@ export function ReportExportActions({ scope, disabled }: { scope: ReportScope; d
       {email?.step === "error" && <ErrorNotice error={email.error} />}
       {email?.step === "sent" && <Notice tone="success">{t("SMTP принял письмо к отправке.")}</Notice>}
       <div className="dialog-actions">
-        <button type="button" className="button secondary" disabled={!dismissible} onClick={() => setEmail(undefined)}>
+        <button type="button" className="button secondary" disabled={!dismissible} onClick={() => setEmail(undefined)} data-ui-hint={t("Закрывает окно. Для начала отправки требуется отдельное подтверждение.")}>
           {t(email?.step === "confirm" ? "Отмена" : "Закрыть")}
         </button>
         {email?.step === "confirm" && <button type="button" className="button primary" disabled={busy}
-          onClick={() => send(email.confirmation)}>{t(busy ? "Отправляем…" : "Подтвердить отправку")}</button>}
+          onClick={() => send(email.confirmation)} data-ui-hint={t("Отправляет отчёт вложением на настроенный адрес партнёра.")}>{t(busy ? "Отправляем…" : "Подтвердить отправку")}</button>}
       </div>
     </Modal>
   </>;

@@ -45,7 +45,8 @@ function RunMode({ type }: { type: Run["runType"] }) {
   if (type !== "manual" && type !== "scheduled") return "—";
   const manual = type === "manual";
   const title = manual ? t("Ручной запуск") : t("Запуск по расписанию");
-  return <span className="run-mode" data-mode={type} title={title}>
+  return <span className="run-mode" data-mode={type}
+    data-ui-hint={manual ? t("Этот запуск был создан вручную.") : t("Этот запуск был создан автоматически по расписанию.")}>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
       strokeLinecap="round" strokeLinejoin="round">
       {manual
@@ -114,20 +115,20 @@ export function AirflowPanel({ active, read, trigger }: {
     <section className="surface" aria-labelledby="airflow-runs-heading">
       <div className="surface-head">
         <div><h2 id="airflow-runs-heading">{t("Запуски Airflow")}</h2><code className="context-code">partner_charges</code></div>
-        {read && <button className="button secondary small" type="button" onClick={refreshHistory}>
+        {read && <button className="button secondary small" type="button" onClick={refreshHistory} data-ui-hint={t("Обновляет список запусков Airflow за выбранный период.")}>
           <Icon name="refresh" />{t("Обновить список")}
         </button>}
       </div>
       {trigger && <ProcessingActions onStart={() => setConfirm(true)} />}
       {created && <Notice tone="success"><strong>{t("Запуск создан")}</strong> <code>{created.id}</code>
         <button className="button secondary small" type="button"
-          onClick={(event) => setSelection(created.id, event.currentTarget)}>{t("Открыть статус")}</button>
+          onClick={(event) => setSelection(created.id, event.currentTarget)} data-ui-hint={t("Переходит к состоянию и шагам только что созданного запуска.")}>{t("Открыть статус")}</button>
       </Notice>}
       {read && <div>
         <DateFilter key={range ? "period" : "all"} value={range ?? { from: "", to: "" }}
           scope={{ report: "airflow", revision }} onChange={changePeriod}
           hint={t("По времени начала запуска. Обе даты входят в период.")}>
-          {range && <button className="button secondary" type="button" onClick={() => changePeriod()}>
+          {range && <button className="button secondary" type="button" onClick={() => changePeriod()} data-ui-hint={t("Снимает ограничение по датам начала запусков Airflow.")}>
             {t("За всё время")}
           </button>}
         </DateFilter>
@@ -139,7 +140,7 @@ export function AirflowPanel({ active, read, trigger }: {
             selectedKey={selected ?? undefined} empty={range ? t("За выбранный период запусков нет.") : t("Запусков пока нет.")}
             columns={[
               { label: t("ID запуска"), sort: (row) => row.id, cell: (row) => (
-                <button type="button" className="text-button id" aria-pressed={selected === row.id}
+                <button type="button" className="text-button id" aria-pressed={selected === row.id} data-ui-hint={t("Открывает сведения о запуске, его шагах и попытках.")}
                   onClick={(event) => setSelection(row.id, event.currentTarget)}>
                   <code>{row.id}</code><Icon name="chevron" />
                 </button>
@@ -162,8 +163,8 @@ export function AirflowPanel({ active, read, trigger }: {
       <p>{t("Airflow создаст запуск partner_charges в режиме resume.")}</p>
       <ErrorNotice error={error} />
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => setConfirm(false)}>{t("Отмена")}</button>
-        <button type="button" className="button primary" disabled={running} onClick={() => void start()}>
+        <button type="button" className="button secondary" onClick={() => setConfirm(false)} data-ui-hint={t("Закрывает подтверждение. Запуск Airflow не создаётся.")}>{t("Отмена")}</button>
+        <button type="button" className="button primary" disabled={running} onClick={() => void start()} data-ui-hint={t("Создаёт запуск DAG partner_charges для обработки очереди файлов.")}>
           <Icon name="run" />{running ? t("Запускаем…") : t("Подтвердить запуск")}
         </button>
       </div>
@@ -208,10 +209,10 @@ function ProcessingActions({ onStart }: { onStart: () => void }) {
 
   return <div className="processing-actions">
     <div className="actions">
-      <button type="button" className="button primary" onClick={onStart}>
+      <button type="button" className="button primary" onClick={onStart} data-ui-hint={t("Открывает подтверждение внеочередной обработки файлов в очереди Airflow.")}>
         <Icon name="run" />{t("Запустить обработку файлов сейчас")}
       </button>
-      <button type="button" className="button secondary" onClick={edit}>
+      <button type="button" className="button secondary" onClick={edit} data-ui-hint={t("Открывает настройку времени ежедневной обработки по Europe/Minsk.")}>
         <Icon name="clock" />{title}
       </button>
     </div>
@@ -221,12 +222,12 @@ function ProcessingActions({ onStart }: { onStart: () => void }) {
         <p>{t("Обработка запускается ежедневно по времени {zone}.", { zone: TIME_ZONE })}</p>
         {schedule.loading && <Notice>{t("Загружаем расписание…")}</Notice>}
         <ErrorNotice error={schedule.error} />
-        <label>{t("Время")}<input type="time" required value={time} disabled={schedule.loading || saving}
+        <label>{t("Время")}<input type="time" data-ui-hint={t("Задаёт время ежедневного запуска DAG по Europe/Minsk.")} required value={time} disabled={schedule.loading || saving}
           onChange={(event) => setDraft(event.target.value)} /></label>
         <ErrorNotice error={error} />
         <div className="dialog-actions">
-          <button type="button" className="button secondary" disabled={saving} onClick={() => setOpen(false)}>{t("Отмена")}</button>
-          <button type="submit" className="button primary" disabled={!time || saving || schedule.loading}>
+          <button type="button" className="button secondary" disabled={saving} onClick={() => setOpen(false)} data-ui-hint={t("Закрывает настройки расписания без сохранения.")}>{t("Отмена")}</button>
+          <button type="submit" className="button primary" data-ui-hint={t("Сохраняет новое время ежедневной обработки в Airflow.")} disabled={!time || saving || schedule.loading}>
             {saving ? t("Сохраняем…") : t("Сохранить")}
           </button>
         </div>
@@ -247,7 +248,7 @@ function RunDetail({ id, read, created, onClose, headingRef }: {
     <div className="surface-head detail-head">
       <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">{t("Сведения о запуске")}</h2>
         <code className="file-id">{id}</code></div>
-      <button type="button" className="button small secondary" onClick={onClose}>{t("Закрыть")}</button>
+      <button type="button" className="button small secondary" onClick={onClose} data-ui-hint={t("Закрывает сведения о запуске и возвращает в список Airflow.")}>{t("Закрыть")}</button>
     </div>
     {run.loading && !current && <Notice>{t("Получаем статус запуска…")}</Notice>}
     <ErrorNotice error={run.error} />
@@ -267,7 +268,7 @@ function RunDetail({ id, read, created, onClose, headingRef }: {
         empty={t("Airflow ещё не создал шаги для запуска.")}
         columns={[
           { label: t("Шаг"), sort: (row) => row.id, cell: (row) => <button type="button" className="text-button"
-            aria-pressed={task?.id === row.id} onClick={() => setTask(row)}>{row.id}<Icon name="chevron" /></button> },
+            aria-pressed={task?.id === row.id} data-ui-hint={t("Показывает попытки этого шага и доступные журналы.")} onClick={() => setTask(row)}>{row.id}<Icon name="chevron" /></button> },
           { label: t("Статус"), sort: (row) => row.state && statusLabel(row.state, t), cell: (row) => <Status value={row.state} /> },
           { label: t("Попытка"), numeric: true, sort: (row) => row.tryNumber || undefined, cell: (row) => (
             <AttentionValue tone={row.tryNumber ? statusAttention(row.state) : undefined}>{row.tryNumber || "—"}</AttentionValue>
@@ -292,7 +293,7 @@ function TaskDetail({ runId, task }: { runId: string; task: Task }) {
   return <div className="file-report">
     <div className="surface-head subsection-head">
       <h3>{t("Попытки шага {task}", { task: task.id })}</h3>
-      <button type="button" className="button small secondary" onClick={() => setRevision((value) => value + 1)}>
+      <button type="button" className="button small secondary" onClick={() => setRevision((value) => value + 1)} data-ui-hint={t("Повторно запрашивает попытки шага и журнал выбранной попытки.")}>
         {t("Обновить попытки и журнал")}
       </button>
     </div>
@@ -306,7 +307,7 @@ function TaskDetail({ runId, task }: { runId: string; task: Task }) {
         { label: t("Начало"), sort: (row) => Date.parse(row.startDate ?? ""), cell: (row) => formatTime(row.startDate, locale) },
         { label: t("Длительность"), sort: (row) => row.duration, cell: (row) => durationLabel(row.duration, t) },
         { label: t("Журнал"), cell: (row) => (
-          <button type="button" className="text-button" disabled={!row.tryNumber}
+          <button type="button" className="text-button" disabled={!row.tryNumber} data-ui-hint={t("Открывает доступные события и ошибки выбранной попытки шага.")}
             aria-pressed={number === row.tryNumber} onClick={() => setNumber(row.tryNumber)}>{t("Открыть журнал")}</button>
         ) },
       ]} />}

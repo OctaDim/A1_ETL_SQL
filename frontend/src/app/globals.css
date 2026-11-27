@@ -228,6 +228,23 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .airflow-mark { flex: none; inline-size: 1.1em; block-size: 1.1em; }
 .processing-actions { margin-block: .8rem 1rem; }
 .hint { color: var(--muted); font-size: .87rem; }
+.ui-hint-tooltip {
+  position: fixed;
+  inset: auto;
+  z-index: 100;
+  width: max-content;
+  max-width: min(21rem, calc(100vw - 16px));
+  padding: .48rem .65rem;
+  border-radius: .3rem;
+  background: var(--nav);
+  color: white;
+  box-shadow: 0 .2rem .6rem #0003;
+  font-size: .8rem;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
 .surface > .hint, form + .hint { margin-block: -.2rem .85rem; }
 .demo-credentials .surface-head { margin-block-end: .35rem; }
 .demo-credentials > .hint, .demo-credentials > .notice { margin-block: .35rem; line-height: 1.35; }

@@ -156,13 +156,13 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onF
   return <section className="surface upload-panel">
     <div className="surface-head"><h2>{t("Новая загрузка")}</h2></div>
     <form className="upload-form" noValidate onSubmit={(event) => void upload(event)}>
-      {choosePartner && <label>{t("Партнёр для загрузки")}<select value={partnerId ?? ""} required disabled={busy}
+      {choosePartner && <label>{t("Партнёр для загрузки")}<select value={partnerId ?? ""} data-ui-hint={t("Выберите партнёра, от имени которого будут зарегистрированы файлы.")} required disabled={busy}
         onChange={(event) => { setRows([]); choosePartner(event.target.value); }}>
         <option value="">{t("Выберите партнёра")}</option>
         {uploadPartners?.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
       </select></label>}
       <FilePicker key={inputRevision} label={t("Файлы для ETL")} name="file" required multiple disabled={busy} />
-      <button className="button primary" type="submit" aria-busy={busy}>
+      <button className="button primary" type="submit" aria-busy={busy} data-ui-hint={t("Отправляет выбранные файлы по очереди. Формат и строки проверит ETL после приёма.")}>
         <Icon name="upload" />{busy ? t("Отправляем…") : t("Загрузить файлы")}
       </button>
     </form>
@@ -171,7 +171,7 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onF
         <ul className="upload-missing-fields">{missingFields.map((field) => <li key={field}>{t(field)}</li>)}</ul>
       </Notice>
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => setMissingFields([])}>{t("Закрыть")}</button>
+        <button type="button" className="button secondary" onClick={() => setMissingFields([])} data-ui-hint={t("Закрывает предупреждение, сохраняя выбранные поля формы.")}>{t("Закрыть")}</button>
       </div>
     </Modal>
     <p className="hint">{t("Файлы отправляются по порядку. ETL проверит формат и содержимое после приёма.")}</p>
@@ -184,7 +184,7 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onF
         { label: t("Передача"), sort: transferPercent, cell: (row) => {
           const percent = transferPercent(row);
           return <div className="upload-progress">
-            <progress value={percent} max={100} aria-label={t("Передача файла {filename}", { filename: row.filename })} /><span>{percent}%</span>
+            <progress value={percent} data-ui-hint={t("Доля переданных байтов текущего файла. Статус его обработки показан отдельно.")} max={100} aria-label={t("Передача файла {filename}", { filename: row.filename })} /><span>{percent}%</span>
           </div>;
         } },
         { label: t("Результат"), sort: (row) => uploadStatusLabel(row, t), cell: (row) => (
@@ -195,7 +195,7 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onF
         ) },
         ...(onOpenReport ? [{ label: t("Отчёт"), cell: ({ receipt }: UploadRow) => receipt && (
           <button type="button" className="button small secondary"
-            onClick={(event) => onOpenReport(receipt.data, event.currentTarget)}>{t("Отчет по файлу")}</button>
+            onClick={(event) => onOpenReport(receipt.data, event.currentTarget)} data-ui-hint={t("Открывает статус, попытки и результаты обработки этого файла.")}>{t("Отчет по файлу")}</button>
         ) }] : []),
       ]} />
     </div>}

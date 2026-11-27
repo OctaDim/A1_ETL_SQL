@@ -79,6 +79,12 @@ try {
   browser = await chromium.launch();
   const browserOptions = { baseURL: origin, timezoneId: "Europe/Minsk", reducedMotion: "reduce" };
   let page = await browser.newPage(browserOptions);
+  async function expectHint(target, text) {
+    await target.hover();
+    const tooltip = page.getByRole("tooltip").filter({ hasText: text });
+    await tooltip.waitFor({ state: "visible" });
+    assert.equal(await tooltip.innerText(), text);
+  }
   await page.goto("/");
   await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
   assert.equal(await page.getByRole("tab").count(), 1);
@@ -116,6 +122,17 @@ try {
   assert.deepEqual(await demoTable.locator("tbody tr td:first-child").allTextContents(),
     ["Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр A1 (Тестовый)", "Партнёр A1 (Тестовый)"]);
   assert.deepEqual(await demoTable.getByRole("columnheader").allTextContents(), ["Роль", "Логин", "E-mail", "Действие"]);
+  const demoFill = demoTable.getByRole("button", { name: "Войти", exact: true }).first();
+  await expectHint(demoFill, "Заполняет форму входа тестовыми данными этой учётной записи. Вход подтверждается в форме.");
+  await page.mouse.move(0, 0);
+  await page.getByRole("tooltip").waitFor({ state: "hidden" });
+  await demoFill.focus();
+  await assert.rejects(page.getByRole("tooltip").waitFor({ state: "visible", timeout: 600 }), { name: "TimeoutError" });
+  await demoFill.click();
+  const signInDialog = page.getByRole("dialog", { name: "Вход в A1 ETL SQL" });
+  await expectHint(signInDialog.locator('input[name="password"]'), "Введите пароль вашей учётной записи. Введённые символы скрыты.");
+  assert.equal(await signInDialog.getByRole("tooltip").count(), 1);
+  await signInDialog.getByRole("button", { name: "Отмена", exact: true }).click();
   const demoText = await demoTable.innerText();
   assert.ok(Object.values(credentials).every((password) => !demoText.includes(password)));
   assert.equal(await page.getByRole("tab").evaluate((tab) => getComputedStyle(tab, "::before").content), "none");
@@ -248,6 +265,7 @@ try {
   assert.equal(await datesDialog.getAttribute("popover"), "auto");
   const markedDay = datesDialog.locator(".calendar-day.has-data").first();
   await markedDay.waitFor();
+  await expectHint(markedDay, "Выбирает дату. За этот день есть данные.");
   assert.match(await markedDay.getAttribute("aria-label"), /есть данные/);
   assert.notEqual(await markedDay.evaluate((day) => getComputedStyle(day).backgroundColor),
     await datesDialog.locator(".calendar-day:not(.has-data)").first().evaluate((day) => getComputedStyle(day).backgroundColor));
@@ -317,6 +335,8 @@ try {
   const shareIndex = listHeadings.indexOf("ID последней обработки") + 1;
   assert.equal(listHeadings[shareIndex], "Прочитано/Принято");
   const fileHeader = partnerList.getByRole("columnheader", { name: "Файл", exact: true });
+  const receiptDateHeader = partnerList.getByRole("columnheader", { name: "Получен", exact: true });
+  await expectHint(receiptDateHeader.locator(".table-heading"), "Дата и время приёма файла сервером.");
   const listedNames = async () => (await partnerList.locator("tbody .file-link").allTextContents())
     .map((name) => name.replace(/›\s*$/, "").trim());
   const initialNames = await listedNames();
@@ -1313,7 +1333,8 @@ try {
   await checkFromAlignment("Europe/Minsk · Both dates are included.");
   await page.getByRole("button", { name: "Airflow run reports", exact: true }).click();
   const englishRunHistory = page.getByRole("table", { name: "Airflow run history", exact: true });
-  await englishRunHistory.getByRole("button", { name: "Sort Duration descending", exact: true }).waitFor();
+  await expectHint(englishRunHistory.getByRole("button", { name: "Sort Duration descending", exact: true }),
+    "Sort Duration descending. Applies to the current page. Sort order cycles through descending, ascending, and unsorted.");
   await checkFromAlignment("Europe/Minsk · Filter by run start time. Both dates are included.");
   await page.getByRole("button", { name: "Set Airflow processing time", exact: true }).click();
   const englishSchedule = page.getByRole("dialog", { name: "Set Airflow processing time", exact: true });

@@ -97,8 +97,9 @@ function chargeChangeLabel(kind: ChangeKind, t: Translate) {
 function ChangeMetric({ label, count, highlight = false, show }: {
   label: string; count: number; highlight?: boolean; show: () => void;
 }) {
+  const { t } = useI18n();
   return <div className={highlight && count > 0 ? "metric-action metric-info" : "metric-action"}>
-    <dt><button type="button" className="metric-open" aria-haspopup="dialog" onClick={show}>{label}</button></dt>
+    <dt><button type="button" className="metric-open" data-ui-hint={t("Открывает список начислений, из которых рассчитан этот показатель, и показывает отличия до и после.")} aria-haspopup="dialog" onClick={show}>{label}</button></dt>
     <dd>{count}</dd>
   </div>;
 }
@@ -161,13 +162,13 @@ function FileReport({ id, attemptId, partnerId, revision }: {
         <h3>{t("Качество данных")}</h3><Timing milliseconds={report.value?.db_elapsed_ms} />
       </div>
       <dl className="metrics">
-        <div><dt>{t("Прочитано строк")}</dt><dd>{result.rows_read}</dd></div>
-        <div><dt>{t("Принято")}</dt><dd>{result.accepted}</dd></div>
-        <div className={rateTone ? "metric-" + rateTone : undefined}>
+        <div data-ui-hint={t("Количество строк данных, прочитанных в выбранной попытке обработки.")}><dt>{t("Прочитано строк")}</dt><dd>{result.rows_read}</dd></div>
+        <div data-ui-hint={t("Количество строк, успешно прошедших проверку в выбранной попытке.")}><dt>{t("Принято")}</dt><dd>{result.accepted}</dd></div>
+        <div className={rateTone ? "metric-" + rateTone : undefined} data-ui-hint={t("Доля принятых строк среди прочитанных. Когда ни одной строки не прочитано, показывается прочерк.")}>
           <dt>{t("Прочитано/Принято")}</dt>
           <dd>{rate}</dd>
         </div>
-        <div className={result.rejected > 0 ? "metric-error" : undefined}><dt>{t("Отклонено")}</dt><dd>{result.rejected}</dd></div>
+        <div className={result.rejected > 0 ? "metric-error" : undefined} data-ui-hint={t("Количество строк, отклонённых при проверке. Причины показаны ниже в отчёте.")}><dt>{t("Отклонено")}</dt><dd>{result.rejected}</dd></div>
         <ChangeMetric label={t("Добавлено начислений")} count={result.added}
           show={() => setChangeSelection({ attemptId: result.attempt_id, kind: "created" })} />
         <ChangeMetric label={t("Скорректировано начислений")} count={result.corrected} highlight
@@ -216,7 +217,7 @@ function FileReport({ id, attemptId, partnerId, revision }: {
       className="file-changes-dialog" onClose={() => setChangeSelection(undefined)}>
       {changeSelection && <FileChanges id={id} partnerId={partnerId} {...changeSelection} />}
       <div className="dialog-actions">
-        <button type="button" className="button secondary" onClick={() => setChangeSelection(undefined)}>{t("Закрыть")}</button>
+        <button type="button" className="button secondary" onClick={() => setChangeSelection(undefined)} data-ui-hint={t("Закрывает историю изменений и возвращает к отчёту по файлу.")}>{t("Закрыть")}</button>
       </div>
     </Modal>
   </div>;
@@ -241,10 +242,10 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
       <div><h2 ref={headingRef} tabIndex={-1} className="detail-anchor">{value?.filename ?? t("Отчёт по файлу")}</h2>
         <code className="file-id">{id}</code></div>
       <div className="actions">
-        <button type="button" className="button secondary small" onClick={retry}>
+        <button type="button" className="button secondary small" onClick={retry} data-ui-hint={t("Запрашивает текущий статус и данные обработки файла, сохраняя положение экрана.")}>
           <Icon name="refresh" />{t("Обновить статус")}
         </button>
-        <button type="button" className="button secondary small" onClick={onClose}>{t("Закрыть")}</button>
+        <button type="button" className="button secondary small" onClick={onClose} data-ui-hint={t("Закрывает отчёт и возвращает фокус к выбранному файлу.")}>{t("Закрыть")}</button>
         <ReportExportActions scope={{ kind: "file", fileId: id, partnerId, attemptId: attemptId ?? value?.latest_attempt ?? undefined }}
           disabled={!value} />
       </div>
@@ -254,8 +255,8 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
     {value && <>
       <div className="detail-meta">
         <FileStatus state={value.state} rejected={value.rejected} corrected={value.corrected} />
-        <span>{formatTime(value.received_at, locale)}</span>
-        <span>{value.byte_count}{" " + t("Б")}</span>
+        <span data-ui-hint={t("Дата и время приёма файла сервером.")}>{formatTime(value.received_at, locale)}</span>
+        <span data-ui-hint={t("Размер полученного файла в байтах.")}>{value.byte_count}{" " + t("Б")}</span>
         <Timing milliseconds={detail.value?.db_elapsed_ms} />
       </div>
       {(value.upload_complete === false || value.upload_complete === 0) &&
@@ -269,7 +270,7 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
           columns={[
             { label: t("ID обработки"), sort: (row) => row.attempt_id, cell: (row) => <button className="text-button" type="button"
               aria-pressed={(attemptId ?? value.latest_attempt) === row.attempt_id}
-              onClick={() => setAttemptId(row.attempt_id)}>{row.attempt_id}</button> },
+              onClick={() => setAttemptId(row.attempt_id)} data-ui-hint={t("Показывает качество, принятые и отклонённые записи этой попытки обработки.")}>{row.attempt_id}</button> },
             { label: t("Создана"), sort: (row) => Date.parse(row.created), cell: (row) => formatTime(row.created, locale) },
             { label: t("Режим"), sort: (row) => row.mode_name, cell: (row) => <code>{row.mode_name}</code> },
             { label: t("Статус"), sort: (row) => statusLabel(row.state, t), cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },

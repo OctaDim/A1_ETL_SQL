@@ -17,7 +17,7 @@ type SelectFile = (id: string, opener: HTMLButtonElement) => void;
 
 function fileColumns(t: Translate, locale: Locale, onSelect: SelectFile, selected?: string | null): Column<FileRow>[] {
   return [
-    { label: t("Файл"), sort: (row) => row.filename, cell: (row) => <button type="button" className="text-button file-link"
+    { label: t("Файл"), sort: (row) => row.filename, cell: (row) => <button type="button" className="text-button file-link" data-ui-hint={t("Открывает отчёт по этому файлу с попытками, принятыми записями и причинами отклонений.")}
       aria-pressed={selected === undefined ? undefined : selected === row.file_id}
       onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
       {row.filename}<Icon name="chevron" />
@@ -73,7 +73,7 @@ export function Partners({ user, demo, active }: { user: User; demo: boolean; ac
       <div className="surface-head">
         <div><h2>{t("Загрузки партнёра")}</h2><code className="context-code">{partnerLabel(user.partnerId ?? partnerId, demo)}</code></div>
         <div className="actions"><Timing milliseconds={files.value?.db_elapsed_ms} />
-          <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
+          <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)} data-ui-hint={t("Загружает актуальные строки отчёта с теми же фильтрами и сохраняет положение экрана.")}>
             <Icon name="refresh" />{t("Обновить список")}
           </button>
           <ReportExportActions scope={{ kind: "files", ...apiDateRange(range), partnerId }} />
@@ -109,6 +109,13 @@ const views = {
 };
 
 type View = keyof typeof views;
+const reportHints: Record<View, string> = {
+  "files": "Показывает файлы партнёра, время приёма, статус и результаты последней попытки.",
+  "attempts": "Показывает попытки обработки и количество прочитанных, принятых и отклонённых строк.",
+  "calls": "Показывает успешные записи с возможностью фильтра по абоненту.",
+  "mart": "Показывает текущие начисления в витрине партнёра.",
+  "history": "Показывает изменения начислений с датами звонка, корректировки и значениями до и после."
+};
 type ReportRow = FileRow | AttemptRow | CallRow | MartRow | HistoryRow;
 
 function reportTable(t: Translate, locale: Locale, view: View, rows: ReportRow[], onSelect: SelectFile, selected: string | null) {
@@ -120,7 +127,7 @@ function reportTable(t: Translate, locale: Locale, view: View, rows: ReportRow[]
     case "attempts":
       return <Table key={view} label={label} rows={rows as AttemptRow[]} rowKey={(row) => row.attempt_id} columns={[
         { label: t("Файл"), sort: (row) => row.file_id, cell: (row) => <button type="button" className="text-button"
-          onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
+          onClick={(event) => onSelect(row.file_id, event.currentTarget)} data-ui-hint={t("Открывает подробный отчёт по этому файлу.")}>
           <code className="id">{row.file_id}</code><Icon name="chevron" />
         </button> },
         { label: t("ID обработки"), sort: (row) => row.attempt_id, cell: (row) => row.attempt_id },
@@ -132,7 +139,7 @@ function reportTable(t: Translate, locale: Locale, view: View, rows: ReportRow[]
     case "calls":
       return <Table key={view} label={label} rows={rows as CallRow[]} rowKey={(row) => String(row.file_id) + ":" + row.line_number}
         columns={[...callColumns(t, locale), { label: t("Файл"), cell: (row) => row.file_id ? (
-          <button type="button" className="text-button" onClick={(event) => {
+          <button type="button" className="text-button" data-ui-hint={t("Открывает отчёт по исходному файлу этой записи.")} onClick={(event) => {
             if (row.file_id) onSelect(row.file_id, event.currentTarget);
           }}>{t("Отчет по файлу")}</button>
         ) : "—" }]} />;
@@ -140,7 +147,7 @@ function reportTable(t: Translate, locale: Locale, view: View, rows: ReportRow[]
       return <Table key={view} label={label} rows={rows as MartRow[]} rowKey={(row) => row.id} columns={[
         ...callColumns(t, locale), { label: t("Статус"), sort: (row) => statusLabel(row.status, t), cell: (row) => <Status value={row.status} /> },
         { label: t("Файл"), cell: (row) => <button type="button" className="text-button"
-          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>{t("Отчет по файлу")}</button> },
+          onClick={(event) => onSelect(row.source_file, event.currentTarget)} data-ui-hint={t("Открывает отчёт по исходному файлу этой записи.")}>{t("Отчет по файлу")}</button> },
       ]} />;
     case "history":
       return <Table key={view} label={label} rows={rows as HistoryRow[]} rowKey={(row) => row.id} columns={[
@@ -150,7 +157,7 @@ function reportTable(t: Translate, locale: Locale, view: View, rows: ReportRow[]
         { label: t("Корректировка"), cell: (row) => <ChargeComparison label={t("Показать изменения")}
           before={row.previous_values} after={row.new_values} /> },
         { label: t("Файл"), cell: (row) => <button type="button" className="text-button"
-          onClick={(event) => onSelect(row.source_file, event.currentTarget)}>{t("Отчет по файлу")}</button> },
+          onClick={(event) => onSelect(row.source_file, event.currentTarget)} data-ui-hint={t("Открывает отчёт по исходному файлу этой записи.")}>{t("Отчет по файлу")}</button> },
       ]} />;
   }
 }
@@ -190,7 +197,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
     <section className="surface partner-file-reports">
       <div className="surface-head"><h2>{t("Отчёты по файлам партнёров")}</h2><div className="actions">
         <Timing milliseconds={report.value?.db_elapsed_ms} />
-        <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>
+        <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)} data-ui-hint={t("Загружает актуальные строки отчёта с теми же фильтрами и сохраняет положение экрана.")}>
           <Icon name="refresh" />{t("Обновить список")}
         </button>
         {view === "files" && <ReportExportActions scope={{ kind: "files", ...apiDateRange(range), partnerId }}
@@ -203,7 +210,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
         <DateFilter key={view} value={range} scope={{
           report: view, partnerId, revision, filters: field && draftFilter.trim() ? { [field]: draftFilter.trim() } : undefined,
         }} beforeDates={
-          <label className="report-partner">{t("Партнёр")}<select value={partnerId} onChange={(event) => {
+          <label className="report-partner">{t("Партнёр")}<select value={partnerId} data-ui-hint={t("Ограничивает отчёт и календарь данными выбранного партнёра.")} onChange={(event) => {
             setChosen(event.target.value); setOffset(0); setSelection(undefined);
           }}>
             {partners.value?.partners.map((id) => <option value={id} key={id}>{partnerLabel(id, demo)}</option>)}
@@ -213,7 +220,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
           setOffset(0); setSelection(undefined);
         }}>
           {field && <label>{field === "call_id" ? t("ID вызова (необязательно)") : t("ID абонента")}
-            <input type="search" name="reportFilter" value={draftFilter}
+            <input type="search" name="reportFilter" data-ui-hint={t("Уточняет выборку по идентификатору, указанному в подписи поля.")} value={draftFilter}
               onChange={(event) => setDraftFilter(event.target.value)} maxLength={128} />
           </label>}
         </DateFilter>
@@ -221,7 +228,7 @@ export function ReportBrowser({ active, demo }: { active: boolean; demo: boolean
           <legend>{t("Вид отчёта")}</legend>
           <div className="actions">
             {(Object.keys(views) as View[]).map((item) => <button key={item} type="button" className="button secondary small"
-              aria-pressed={item === view} onClick={() => selectReport(item)}>{t(views[item].title)}</button>)}
+              aria-pressed={item === view} data-ui-hint={t(reportHints[item])} onClick={() => selectReport(item)}>{t(views[item].title)}</button>)}
           </div>
         </fieldset>
         {report.loading && <Notice>{t("Загружаем отчёт…")}</Notice>}

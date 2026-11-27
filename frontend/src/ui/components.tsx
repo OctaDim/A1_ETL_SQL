@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { BrowserError } from "./client";
+import { columnHints, statusHints } from "./hint-glossary";
 import { useI18n } from "./i18n";
 import { sortTableRows, type SortDirection, type SortValue } from "./table-sorting";
 import { translateDiagnostic, type Translate } from "./translations";
@@ -16,7 +17,7 @@ export function Icon({ name, className }: { name: IconName; className?: string }
 }
 
 export function Tabs<T extends string>({ tabs, value, onChange }: {
-  tabs: { id: T; label: string; icon: IconName }[];
+  tabs: { id: T; label: string; icon: IconName; hint: string }[];
   value: T;
   onChange: (next: T) => void;
 }) {
@@ -35,9 +36,9 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
   }
 
   return <div className="workspace-tabs" role="tablist" aria-label={t("Рабочие разделы")}>
-    {tabs.map(({ id, label, icon }, index) => (
+    {tabs.map(({ id, label, icon, hint }, index) => (
       <button key={id} type="button" id={"tab-" + id} role="tab" aria-selected={id === value}
-        aria-controls={"panel-" + id} tabIndex={id === value ? 0 : -1}
+        aria-controls={"panel-" + id} data-ui-hint={hint} tabIndex={id === value ? 0 : -1}
         onKeyDown={(event) => handleKey(event, index)} onClick={() => onChange(id)}>
         <Icon name={icon} />{label}
       </button>
@@ -81,7 +82,8 @@ export function Status({ value, label, decorated = true }: { value?: string | nu
   const { t } = useI18n();
   const text = label ?? statusLabel(value, t);
   const tone = statusInfo(value)?.[1] ?? "slate";
-  return <span className={"status status-" + tone} data-status={value ?? undefined} data-undecorated={!decorated || undefined}>
+  return <span className={"status status-" + tone} data-status={value ?? undefined} data-undecorated={!decorated || undefined}
+    data-ui-hint={decorated && value && Object.hasOwn(statusHints, value) ? t(statusHints[value]) : undefined}>
     {decorated && <span className="status-dot" aria-hidden="true" />}{text}
   </span>;
 }
@@ -114,11 +116,12 @@ export function FilePicker({ label, name, multiple, required, disabled }: {
   return <div className="file-picker">
     <label id={id + "-label"} htmlFor={id}>{label}</label>
     <input className="sr-only" id={id} name={name} type="file" multiple={multiple} required={required} disabled={disabled}
-      aria-labelledby={id + "-label"} aria-describedby={id + "-selection"}
+      aria-labelledby={id + "-label"} data-ui-hint={t("Открывает выбор файлов на вашем устройстве.")} aria-describedby={id + "-selection"}
       onChange={(event) => setNames(Array.from(event.currentTarget.files ?? [], ({ name }) => name))} />
-    <label className="file-picker-control" htmlFor={id}>
+    <label className="file-picker-control" data-ui-hint={t("Открывает выбор файлов на вашем устройстве.")} htmlFor={id}>
       <span className="button secondary small" aria-hidden="true">{prompt}</span>
-      <span id={id + "-selection"} className="file-picker-selection" title={names.length === 1 ? names[0] : undefined}>{selection}</span>
+      <span id={id + "-selection"} className="file-picker-selection" data-ui-hint={names.length === 1
+        ? t("Выбран файл «{filename}». Нажмите, чтобы изменить выбор.", { filename: names[0] }) : undefined}>{selection}</span>
     </label>
   </div>;
 }
@@ -132,7 +135,7 @@ export function Notice({ children, tone = "neutral" }: {
 export function Timing({ milliseconds }: { milliseconds?: number | null }) {
   const { t } = useI18n();
   if (milliseconds === undefined) return null;
-  return <span className="timing">
+  return <span className="timing" data-ui-hint={t("Время выполнения запроса в Oracle в миллисекундах. Прочерк или сообщение означает, что измерение недоступно.")}>
     {milliseconds === null ? t("Замер Oracle отсутствует") : <>Oracle DB - <strong>{milliseconds}</strong>{" " + t("мс")}</>}
   </span>;
 }
@@ -161,6 +164,7 @@ export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selecte
   const scrollPort = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const [order, setOrder] = useState<{ index: number; direction: SortDirection }>();
+  const localizedHints = useMemo(() => new Map(Object.entries(columnHints).map(([column, description]) => [t(column), t(description)])), [t]);
   const direction = order?.direction;
   const sortValue = order && columns[order.index]?.sort;
   const displayedRows = useMemo(() => sortValue && direction ? sortTableRows(rows, sortValue, direction, locale) : rows,
@@ -204,16 +208,18 @@ export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selecte
         const current = sort && order?.index === index ? direction : undefined;
         const action = t(current === "descending" ? "Сортировать «{column}» по возрастанию" : current === "ascending"
           ? "Сбросить сортировку «{column}»" : "Сортировать «{column}» по убыванию", { column: label });
-        return <th key={index} scope="col" className={numeric ? "numeric" : undefined}
+        return <th key={index} scope="col" className={numeric ? "numeric" : undefined} data-ui-hint={localizedHints.get(label)}
           aria-label={sort ? label : undefined} aria-sort={current}>
           {sort ? <span className="table-heading">{label}<button type="button" className="table-sort-button"
-            aria-label={action} title={action} onClick={() => cycleSort(index)}><SortIcon direction={current} /></button></span> : label}
+            aria-label={action}
+            data-ui-hint={t("{action}. Действует на текущей странице. Порядок сменяется с убывания на возрастание, затем сбрасывается.", { action })}
+            onClick={() => cycleSort(index)}><SortIcon direction={current} /></button></span> : label}
         </th>;
       })}</tr></thead>
       <tbody>{displayedRows.map((row) => <tr key={rowKey(row)} className={rowClassName?.(row)}
         data-selected={rowKey(row) === selectedKey || undefined}>
-        {columns.map(({ numeric, cell }, index) => (
-          <td key={index} className={numeric ? "numeric" : undefined}>{cell(row)}</td>
+        {columns.map(({ label, numeric, cell }, index) => (
+          <td key={index} className={numeric ? "numeric" : undefined} data-ui-hint={localizedHints.get(label)}>{cell(row)}</td>
         ))}
       </tr>)}</tbody>
     </table>
@@ -227,9 +233,9 @@ export function Pager({ offset, size, count, onChange }: {
   if (!offset && count < size) return null;
   return <div className="pager" role="group" aria-label={t("Страницы результатов")}>
     <span>{count > 0 ? t("Строки {from}–{to}", { from: offset + 1, to: offset + count }) : t("Нет строк на странице")}</span>
-    <button className="button small secondary" type="button" disabled={!offset}
+    <button className="button small secondary" type="button" disabled={!offset} data-ui-hint={t("Показывает предыдущую страницу результатов с текущими фильтрами.")}
       onClick={() => onChange(Math.max(0, offset - size))}>{t("Назад")}</button>
-    <button className="button small secondary" type="button" disabled={count < size}
+    <button className="button small secondary" type="button" disabled={count < size} data-ui-hint={t("Показывает следующую страницу результатов с текущими фильтрами.")}
       onClick={() => onChange(offset + size)}>{t("Далее")}</button>
   </div>;
 }
@@ -261,6 +267,6 @@ export function ErrorNotice({ error, onRetry }: { error?: Error; onRetry?: () =>
   return <Notice tone="error">
     {error instanceof BrowserError && <AttentionValue tone="error">HTTP {error.status}</AttentionValue>}
     <span>{translateDiagnostic(t, error.message)}</span>
-    {onRetry && <button className="button small secondary" type="button" onClick={onRetry}>{t("Повторить")}</button>}
+    {onRetry && <button className="button small secondary" type="button" onClick={onRetry} data-ui-hint={t("Повторяет запрос, при котором возникла ошибка.")}>{t("Повторить")}</button>}
   </Notice>;
 }

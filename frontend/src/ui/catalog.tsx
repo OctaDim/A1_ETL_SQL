@@ -73,15 +73,15 @@ export function Catalog({ user, demo, onLogin }: { user: User | null; demo: bool
     <aside className="surface catalog-index">
       <div className="surface-head"><h2>{t("Операции")}<span className="index-count">{operations.length}</span></h2></div>
       {catalog.value?.degraded && <Notice tone="warning">{t("Схема API недоступна. Доступны проверки готовности.")}
-        <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)}>{t("Обновить")}</button>
+        <button className="button secondary small" type="button" onClick={() => setRevision((value) => value + 1)} data-ui-hint={t("Заново загружает список операций из OpenAPI.")}>{t("Обновить")}</button>
       </Notice>}
       <label className="catalog-search">{t("Поиск по методу, пути или названию")}
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Например, /health")} />
+        <input type="search" value={query} data-ui-hint={t("Фильтрует каталог по названию, HTTP-методу или пути эндпойнта.")} onChange={(event) => setQuery(event.target.value)} placeholder={t("Например, /health")} />
       </label>
       {visible.length === 0 && <Notice>{t("Операции не найдены.")}</Notice>}
       <ul className="operation-list">
         {visible.map((item) => <li key={item.id}>
-          <button type="button" className="operation-item" aria-pressed={active?.id === item.id}
+          <button type="button" className="operation-item" aria-pressed={active?.id === item.id} data-ui-hint={t("Открывает описание, параметры, примеры и форму запроса выбранного эндпойнта.")}
             onClick={() => setSelected(item.id)}>
             <span className={"method method-" + item.method.toLowerCase()}>{item.method}</span>
             <span><strong>{t(names[item.id] ?? item.title)}</strong><code>{item.path}</code></span>
@@ -108,15 +108,15 @@ function ParameterInput({ parameter, getScope }: { parameter: Parameter; getScop
   if (type === "date") return <div className="catalog-date-field">
     <label htmlFor={id}>{label}</label>
     <DatePicker id={id} name={parameter.name} label={parameter.name} initial={defaultValue}
-      required={parameter.required} getScope={getScope} />
+      required={parameter.required} description={parameter.description && t(parameter.description)} getScope={getScope} />
     {parameter.description && <small>{t(parameter.description)}</small>}
   </div>;
   return <label>
     {label}
-    {values ? <select name={parameter.name} required={parameter.required} defaultValue={defaultValue}>
+    {values ? <select data-ui-hint={parameter.description ? t(parameter.description) : t("Выберите одно из допустимых значений параметра API.")} name={parameter.name} required={parameter.required} defaultValue={defaultValue}>
       <option value="">{t("Выберите значение")}</option>
       {values.map((value) => <option key={String(value)} value={String(value)}>{String(value)}</option>)}
-    </select> : <input name={parameter.name} type={type} required={parameter.required}
+    </select> : <input data-ui-hint={parameter.description ? t(parameter.description) : t("Задаёт значение параметра, которое будет передано в запросе API.")} name={parameter.name} type={type} required={parameter.required}
       defaultValue={defaultValue} min={type === "number" ? schema?.minimum : undefined} maxLength={schema?.maxLength}
       max={type === "number" ? schema?.maximum : undefined}
       step={schema?.type === "number" ? "any" : undefined} />}
@@ -189,24 +189,24 @@ function OperationView({ operation, user, demo, onLogin }: {
   return <div className="workspace-grid operation-view">
     <section className="surface">
       <div className="surface-head"><h2>{t(names[operation.id] ?? operation.title)}</h2></div>
-      <div className="endpoint-path">
+      <div className="endpoint-path" data-ui-hint={t("HTTP-метод и путь для запроса к выбранному эндпойнту.")}>
         <span className={"method method-" + operation.method.toLowerCase()}>{operation.method}</span>
         <code>{operation.path}</code>
       </div>
       {operation.description && <p>{t(operation.description)}</p>}
-      <p className="hint"><strong>{t("Доступ")}</strong> {t(permissions[uploadForPartner ? "partner.upload_all" : operation.permission] ?? operation.permission)}</p>
+      <p className="hint" data-ui-hint={t("Разрешение, необходимое для выполнения этого запроса.")}><strong>{t("Доступ")}</strong> {t(permissions[uploadForPartner ? "partner.upload_all" : operation.permission] ?? operation.permission)}</p>
       {operation.parameters.length > 0 && <details className="catalog-description">
-        <summary>{t("Параметры OpenAPI")}</summary>
+        <summary data-ui-hint={t("Раскрывает имена, типы и обязательность параметров эндпойнта.")}>{t("Параметры OpenAPI")}</summary>
         <dl>{operation.parameters.map((item) => <div key={item.in + ":" + item.name}>
           <dt><code>{item.name}</code> · {item.in}{item.required ? " · " + t("обязательный") : ""}</dt>
           <dd>{item.description ? t(item.description) : item.schema?.format ?? item.schema?.type ?? "—"}</dd>
         </div>)}</dl>
       </details>}
       <details className="catalog-description">
-        <summary>{t("Пример запроса")}</summary><pre className="payload" tabIndex={0}>{operation.example}</pre>
+        <summary data-ui-hint={t("Раскрывает пример запроса к этому эндпойнту.")}>{t("Пример запроса")}</summary><pre className="payload" tabIndex={0}>{operation.example}</pre>
       </details>
       <details className="catalog-description">
-        <summary>{t("Ожидаемые ответы")}</summary>
+        <summary data-ui-hint={t("Раскрывает описания HTTP-статусов и примеры ответов.")}>{t("Ожидаемые ответы")}</summary>
         <dl>{operation.responses.map(({ status, description, example }) => {
           const tone = /^[45](?:\d{2}|XX)$/i.test(status) ? "error" : undefined;
           return <div key={status}>
@@ -225,19 +225,19 @@ function OperationView({ operation, user, demo, onLogin }: {
         <div className="toolbar catalog-fields">
           {fields.map((parameter) => <ParameterInput key={parameter.in + ":" + parameter.name} parameter={parameter}
             getScope={withCalendar ? calendarScope : undefined} />)}
-          {selectPartner && <label><code>{partnerField}</code><select name={partnerField} required>
+          {selectPartner && <label><code>{partnerField}</code><select name={partnerField} required data-ui-hint={t("Выбирает партнёра, к данным которого будет обращён запрос.")}>
             <option value="">{t("Выберите партнёра")}</option>
             {choices?.map((id) => <option key={id} value={id}>{partnerLabel(id, demo)}</option>)}
           </select></label>}
           {operation.body === "file" && <FilePicker label={<code>{fileField}</code>} name={fileField} required />}
         </div>
         <ErrorNotice error={partners.error} />
-        <button type="submit" className="button primary"
+        <button type="submit" className="button primary" data-ui-hint={t("Отправляет запрос через сервер с заданными параметрами и показывает HTTP-статус и ответ.")}
           disabled={busy || (selectPartner && !choices?.length)}>
           <Icon name="run" />{busy ? t("Выполняем…") : t("Выполнить запрос")}
         </button>
       </form> : <Notice>{user ? t("У этой сессии нет доступа к операции.") : t("Войдите, чтобы выполнить защищённый запрос.")}
-        {!user && <button type="button" className="button secondary small" onClick={onLogin}>{t("Войти")}</button>}
+        {!user && <button type="button" className="button secondary small" onClick={onLogin} data-ui-hint={t("Открывает вход, чтобы использовать операции, доступные вашей учётной записи.")}>{t("Войти")}</button>}
       </Notice>}
       <ErrorNotice error={error} />
       {result && <div className="api-result">
@@ -248,7 +248,7 @@ function OperationView({ operation, user, demo, onLogin }: {
         {operation.health && <Notice tone={result.status === 200 ? "success" : "error"}>
           {result.status === 200 ? t("Сервис готов.") : t("Сервис недоступен.")}
         </Notice>}
-        <pre className="payload" tabIndex={0} aria-label={t("Тело ответа")}><JsonValues value={result.data} health={operation.health} /></pre>
+        <pre className="payload" tabIndex={0} aria-label={t("Тело ответа")} data-ui-hint={t("Данные, которые вернул эндпойнт для этого запроса.")}><JsonValues value={result.data} health={operation.health} /></pre>
       </div>}
     </section>
   </div>;
