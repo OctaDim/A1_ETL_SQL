@@ -3,10 +3,23 @@ import { BrowserError, execute, partnerLabel, uploadPartnerFile, type AppResult,
 import { AttentionValue, ErrorNotice, FilePicker, Icon, Modal, Notice, Table, Timing, statusLabel } from "./components";
 import { FileStatus, type FileRow } from "./file-detail";
 import { useI18n } from "./i18n";
-import type { Translate } from "./translations";
+import { useEndpoint } from "./query";
+import type { Locale, Translate } from "./translations";
 
 const STATUS_POLL_MS = 4000;
 type FileChange = (file: FileRow, registered: boolean) => void;
+type UploadLimits = {
+  maxFileBytes: number;
+  maxConcurrentUploads: number;
+  maxConcurrentLargeUploads: number;
+  largeFileThresholdBytes: number;
+};
+
+function formatByteLimit(bytes: number, locale: Locale, t: Translate) {
+  const units = [[1024 ** 3, "ГиБ"], [1024 ** 2, "МиБ"], [1024, "КиБ"], [1, "Б"]] as const;
+  const [factor, unit] = units.find(([size]) => bytes % size === 0) ?? units[3];
+  return new Intl.NumberFormat(locale).format(bytes / factor) + " " + t(unit);
+}
 
 type UploadRow = {
   id: number;
@@ -96,7 +109,8 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onF
   onFileChange?: FileChange;
   onOpenReport?: (receipt: UploadReceipt, opener: HTMLButtonElement) => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const { value: limits, error: limitsError } = useEndpoint<UploadLimits>("upload-limits");
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [missingFields, setMissingFields] = useState<string[]>([]);
@@ -174,7 +188,16 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onF
         <button type="button" className="button secondary" onClick={() => setMissingFields([])} data-ui-hint={t("Закрывает предупреждение, сохраняя выбранные поля формы.")}>{t("Закрыть")}</button>
       </div>
     </Modal>
-    <p className="hint">{t("Файлы отправляются по порядку. ETL проверит формат и содержимое после приёма.")}</p>
+    <p className="hint">
+      {t("Файлы отправляются по порядку. ETL проверит формат и содержимое после приёма.")}
+      {limits && <><br />{t("Для каждого партнёра размер одного файла — до {size}. Общий лимит одновременных загрузок на процесс сервиса — {total}. Из этих слотов файлы от {threshold} или с неизвестным размером могут занять до {large}.", {
+        size: formatByteLimit(limits.maxFileBytes, locale, t),
+        total: limits.maxConcurrentUploads,
+        large: limits.maxConcurrentLargeUploads,
+        threshold: formatByteLimit(limits.largeFileThresholdBytes, locale, t),
+      })}</>}
+      {limitsError && <><br />{t("Не удалось получить текущие лимиты загрузки.")}</>}
+    </p>
     {rows.length > 0 && <div className="upload-results">
       <Table label={t("Результаты загрузки")} rows={rows} rowKey={(row) => row.id} columns={[
         { label: t("Файл"), sort: (row) => row.filename, cell: (row) => <>

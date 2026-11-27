@@ -285,6 +285,7 @@ try {
 
   stage = "вход с демовкладки и загрузка через браузер";
   await login("partner-111", true);
+  await page.locator(".upload-panel .hint").filter({ hasText: "Для каждого партнёра размер одного файла — до" }).waitFor();
   assert.equal((await (await page.request.get(bff + "session")).json()).links, null);
   assert.equal(await page.locator("#panel-partners .context-code").innerText(), "local-demo-a");
   const calendarToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Minsk", dateStyle: "short" }).format(new Date());
@@ -1387,6 +1388,7 @@ try {
   stage = "английский интерфейс сохраняет имена файлов и значения в ответах";
   const englishPartners = page.locator("#panel-partners");
   await englishPartners.getByRole("heading", { name: "New upload", exact: true }).waitFor();
+  await englishPartners.locator(".upload-panel .hint").filter({ hasText: "The shared limit is" }).waitFor();
   await englishPartners.getByRole("button", { name: "Upload files", exact: true }).click();
   const englishMissing = page.getByRole("dialog", { name: "Complete the required fields", exact: true });
   await englishMissing.waitFor();
