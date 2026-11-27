@@ -71,6 +71,8 @@ npm run start
 
 В деморежиме вкладка показывает логины четырёх тестовых учётных записей. Администратор и специалист используют свои учётные записи для frontend, Airflow и чтения в Oracle. Демостенд рассчитан на прямой доступ с loopback.
 
+Администратор демостенда подтверждает переход к Airflow, DAG, Swagger или ReDoc в ETL-API. После подтверждения BFF создаёт временную сессию Airflow на пять минут при переходе в Airflow или DAG. Выход из ETL-API очищает выданную браузеру сессию Airflow.
+
 Значок Apache Airflow взят из [официальных материалов проекта](https://airflow.apache.org/community/resources/) и хранится в [public/airflow-icon.svg](public/airflow-icon.svg).
 
 ## Проверки

@@ -18,8 +18,8 @@ const demoTab = "Демонстрационный вход в ETL-API";
 const identities = {
   "administrator-a1": ["Администратор А1 (Тестовый)", "administrator-a1"],
   "specialist-a1": ["Специалист А1 (Тестовый)", "specialist-a1"],
-  "partner-111": ["Партнер (Тестовый)", "local-demo-a"],
-  "partner-333": ["Партнер (Тестовый)", "local-demo-b"],
+  "partner-111": ["Партнёр A1 (Тестовый)", "local-demo-a"],
+  "partner-333": ["Партнёр A1 (Тестовый)", "local-demo-b"],
 };
 let browser;
 try {
@@ -60,12 +60,15 @@ try {
   const demoTable = page.getByRole("table", { name: "Вход в админ-панель" });
   assert.equal(await demoTable.getByRole("button", { name: "Войти" }).count(), 4);
   assert.deepEqual(await demoTable.locator("tbody tr td:first-child").allTextContents(),
-    ["Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр (Тестовый)", "Партнёр (Тестовый)"]);
+    ["Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр A1 (Тестовый)", "Партнёр A1 (Тестовый)"]);
   assert.deepEqual(await demoTable.getByRole("columnheader").allTextContents(), ["Роль", "Логин", "Действие"]);
   const demoText = await demoTable.innerText();
   assert.ok(Object.values(credentials).every((password) => !demoText.includes(password)));
   assert.equal(await page.getByRole("tab").evaluate((tab) => getComputedStyle(tab, "::before").content), "none");
   const headers = { Origin: origin };
+  const openService = (target, originHeader = origin) => page.request.post(bff + "demo-service", {
+    headers: { Origin: originHeader }, data: { target },
+  });
 
   async function login(name, fromDemo = false) {
     const top = page.locator("header");
@@ -124,6 +127,7 @@ try {
   const listing = await page.request.get(bff + "catalog");
   assert.equal(listing.status(), 401);
   assert.equal((await csvCheck()).status(), 401);
+  assert.equal((await openService("airflow")).status(), 401);
   assert.equal((await page.request.get(bff + "demo", { headers: { "X-Forwarded-Host": "example.test" } })).status(), 404);
 
   async function catalogue({ healthChecks, upload, forbidden = [] }) {
@@ -244,6 +248,7 @@ try {
   const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
   assert.equal(forbidden.status(), 403);
   assert.equal((await page.request.get(bff + "airflow/schedule")).status(), 403);
+  assert.equal((await openService("dag")).status(), 403);
   assert.equal((await page.request.patch(bff + "airflow/schedule", { headers, data: { time: "12:00" } })).status(), 403);
   const uploadTo = (partner) => page.request.post(bff + "app/partner-upload", {
     headers: { ...headers, "Content-Type": "application/octet-stream", "X-Filename-UTF8": "test.csv",
@@ -258,23 +263,47 @@ try {
     ["tab-partners", "tab-etl", "tab-catalog"]);
   const adminSession = await (await page.request.get(bff + "session")).json();
   const adminLinks = page.getByRole("group", { name: "Ссылки на сервисы" });
+  const airflowDagApi = new URL("/api/v2/dags/partner_charges", adminSession.links.airflow).href;
+  const outboundWarning = "В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены.";
+  const outboundEmphasis = "Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.";
+  assert.equal((await page.request.get(airflowDagApi)).status(), 401);
+  assert.equal((await openService("airflow", "https://other.invalid")).status(), 403);
+  assert.equal((await openService("https://other.invalid")).status(), 400);
+  const confirmation = page.getByRole("dialog", { name: "Демонстрационный доступ" });
+  await adminLinks.getByRole("button", { name: "Перейти в Airflow", exact: true }).click();
+  await confirmation.getByRole("button", { name: "Отмена" }).click();
+  assert.equal(page.context().pages().length, 1);
+  assert.equal((await page.request.get(airflowDagApi)).status(), 401);
   for (const [name, address, path, title] of [
     ["Перейти в Airflow", adminSession.links.airflow, "/"],
     ["Перейти в DAG", adminSession.links.dag, "/dags/partner_charges"],
     ["Перейти в Swagger", adminSession.links.apiDocs.swagger, "/docs", "Swagger UI"],
     ["Перейти в ReDoc", adminSession.links.apiDocs.redoc, "/redoc", "ReDoc"],
   ]) {
-    const link = adminLinks.getByRole("link", { name, exact: true });
-    assert.equal(await link.getAttribute("href"), address);
+    await adminLinks.getByRole("button", { name, exact: true }).click();
+    const warning = confirmation.locator(".notice-warning");
+    assert.equal((await warning.innerText()).replace(/\s+/g, " ").trim(), outboundWarning + " " + outboundEmphasis);
+    assert.equal((await warning.locator("strong").innerText()).replace(/\s+/g, " ").trim(), outboundEmphasis);
     assert.equal(new URL(address).pathname, path);
+    assert.equal(page.context().pages().length, 1);
+    const [popup] = await Promise.all([
+      page.waitForEvent("popup"),
+      confirmation.getByRole("button", { name: "Продолжить", exact: true }).click(),
+    ]);
+    await popup.waitForURL(address, { waitUntil: "domcontentloaded" });
     if (title) {
-      const [popup] = await Promise.all([page.waitForEvent("popup"), link.click()]);
-      await popup.waitForURL(address, { waitUntil: "commit" });
       const docs = await page.request.get(address);
       assert.equal(docs.status(), 200);
       assert.ok((await docs.text()).includes(title));
-      await popup.close();
+    } else {
+      const heading = path === "/" ? "Welcome" : "partner_charges";
+      await popup.getByRole("heading", { name: heading, exact: true }).first().waitFor();
+      assert.equal(await popup.locator('input[type="password"]').count(), 0);
+      assert.equal((await page.request.get(airflowDagApi)).status(), 200);
+      const cookie = (await page.context().cookies(address)).find(({ name }) => name === "_token");
+      assert.equal(cookie?.httpOnly, true);
     }
+    await popup.close();
   }
   const airflowUiAccount = demoCredentials.airflow[0];
   const airflowUiToken = await page.request.post(new URL("/auth/token", adminSession.links.airflow).href, {
@@ -315,6 +344,8 @@ try {
   assert.equal(await page.getByText(/partner_(upload|read)_token/).count(), 0);
 
   await login("specialist-a1", true);
+  assert.equal((await openService("airflow")).status(), 403);
+  assert.equal((await page.request.get(airflowDagApi)).status(), 401);
   assert.equal(await adminLinks.count(), 0);
   assert.equal((await uploadTo("local-demo")).status(), 403);
   const partners = await page.request.get(bff + "partners");

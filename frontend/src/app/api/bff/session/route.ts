@@ -9,7 +9,7 @@ export function GET(request: Request) {
     const user = await getUser(request);
     const demo = demoAllowed(request);
     const links = user?.permissions.includes("services.admin_links") ? getConfig().links : null;
-    const demoRole = demo && user && !user.partnerId
+    const demoRole = demo && user
       ? demoAccounts(request).frontend.find(({ login }) => login === user.login)?.description
       : undefined;
     return json({ user, demo, links, ...(demoRole && { demoRole }) });

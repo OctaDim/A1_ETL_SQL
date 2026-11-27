@@ -25,7 +25,7 @@ API_AUTH_FILE = "api-auth.json"
 FRONTEND_CONFIG = "frontend-services.json"
 FRONTEND_ACCOUNTS = "frontend-test-users.json"
 FRONTEND = ROOT / "frontend"
-DEMO_MARKER = {"profile": "demo", "version": 7}
+DEMO_MARKER = {"profile": "demo", "version": 8}
 LEGACY_DEMO_MARKERS = tuple({"profile": "demo", "version": version} for version in range(1, DEMO_MARKER["version"]))
 PARTNER_USERS = {"partner-111": "local-demo", "partner-333": "local-demo-b"}
 BFF_AIRFLOW_USERS = {"read": "bff-reader", "trigger": "bff-trigger"}
@@ -38,7 +38,7 @@ DEMO_STAFF = (DEMO_ADMINISTRATOR, DEMO_OPERATOR)
 DEMO_ROLE_LABELS = {
     DEMO_ADMINISTRATOR: "Администратор А1 (Тестовый)",
     DEMO_OPERATOR: "Специалист А1 (Тестовый)",
-    **dict.fromkeys(PARTNER_USERS, "Партнёр (Тестовый)"),
+    **dict.fromkeys(PARTNER_USERS, "Партнёр A1 (Тестовый)"),
 }
 ADMIN_LINKS = "services.admin_links"
 
@@ -145,7 +145,7 @@ def prepare_demo_credentials(directory, oracle_state, stack):
             for filename, value in demo_documents().items():
                 save_json(stage / filename, value)
             stage.rename(directory)
-    elif version in (5, 6):
+    elif version in (5, 6, 7):
         if version == 5:
             frontend = read_json(directory / FRONTEND_CONFIG)
             admin = next((user for user in frontend["users"] if user["login"] == DEMO_ADMINISTRATOR), None)

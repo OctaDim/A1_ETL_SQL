@@ -79,7 +79,7 @@ def test_demo_publishes_private_credentials_for_two_distinct_partners(demo_paths
     }
     assert list(passwords) == ["administrator-a1", "specialist-a1", "partner-111", "partner-333"]
     assert [entry["description"] for entry in accounts["frontend"]] == [
-        "Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр (Тестовый)", "Партнёр (Тестовый)",
+        "Администратор А1 (Тестовый)", "Специалист А1 (Тестовый)", "Партнёр A1 (Тестовый)", "Партнёр A1 (Тестовый)",
     ]
     for user in frontend["users"]:
         algorithm, salt, expected = user["passwordHash"].split(":")
@@ -132,7 +132,7 @@ def test_legacy_demo_migration_keeps_service_credentials(demo_paths, version):
         assert updated[filename] == original[filename]
 
 
-@pytest.mark.parametrize("version", (5, 6))
+@pytest.mark.parametrize("version", (5, 6, 7))
 def test_demo_migration_updates_roles_without_changing_credentials(demo_paths, version):
     from scripts.local_stack import demo
     from scripts.local_stack.config import AIRFLOW_KEYS, AIRFLOW_USERS, API_FILE, ORACLE_FILE, read_json
@@ -148,8 +148,10 @@ def test_demo_migration_updates_roles_without_changing_credentials(demo_paths, v
             "administrator-a1": "Администратор А1", "specialist-a1": "Специалист А1",
             "partner-111": "Тестовый партнёр 1", "partner-333": "Тестовый партнёр 2",
         }
-    else:
+    elif version == 6:
         old_labels = {"partner-111": "Партнёр 1 (Тестовый)", "partner-333": "Партнёр 2 (Тестовый)"}
+    else:
+        old_labels = dict.fromkeys(demo.PARTNER_USERS, "Партнёр (Тестовый)")
     save_json(directory / demo.FRONTEND_ACCOUNTS, {
         group: [{**account, "description": old_labels.get(account["login"], account["description"])}
                 for account in accounts]

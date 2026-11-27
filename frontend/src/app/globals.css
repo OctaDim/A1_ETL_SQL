@@ -117,7 +117,7 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .workspace-navigation { display: flex; overflow-x: auto; padding-block-start: .2rem; }
 .workspace-tabs, .workspace-links { display: flex; flex: none; }
 .workspace-links { margin-inline-start: auto; }
-.workspace-tabs button, .workspace-links a {
+.workspace-tabs button, .workspace-links :is(a, button) {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -135,7 +135,7 @@ code { font-size: .87em; overflow-wrap: anywhere; }
   font-weight: 650;
   line-height: 1.3;
 }
-.workspace-tabs button + button::before, .workspace-links a::before {
+.workspace-tabs button + button::before, .workspace-links :is(a, button)::before {
   content: "";
   position: absolute;
   inset-block: .35rem;
@@ -144,9 +144,9 @@ code { font-size: .87em; overflow-wrap: anywhere; }
   background: var(--border-strong);
   pointer-events: none;
 }
-.workspace-tabs button:hover, .workspace-links a:hover { color: var(--ink); background: var(--canvas); }
+.workspace-tabs button:hover, .workspace-links :is(a, button):hover { color: var(--ink); background: var(--canvas); }
 .workspace-tabs button[aria-selected="true"] { color: var(--primary); border-block-end-color: var(--primary); }
-.workspace-tabs button:focus-visible, .workspace-links a:focus-visible { outline-offset: -.2rem; }
+.workspace-tabs button:focus-visible, .workspace-links :is(a, button):focus-visible { outline-offset: -.2rem; }
 .workspace { padding-block: 2rem 4rem; }
 .tab-panel { min-width: 0; }
 .page-title { margin-block-end: 1.4rem; }
@@ -447,7 +447,7 @@ dialog h2 { margin-bottom: .8rem; }
   .identity-name { font-size: .75rem; }
   .identity-name small { display: none; }
   .workspace { padding-block-start: 1.25rem; }
-  .workspace-tabs button, .workspace-links a { padding-inline: .55rem; font-size: .85rem; }
+  .workspace-tabs button, .workspace-links :is(a, button) { padding-inline: .55rem; font-size: .85rem; }
   .toolbar label { flex: 1 1 8rem; }
   .upload-form button { width: 100%; }
   .table-scroll table { min-width: 23rem; }

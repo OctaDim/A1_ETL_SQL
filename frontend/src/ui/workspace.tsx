@@ -32,7 +32,7 @@ export function Workspace() {
   const session = useEndpoint<Session>("session", { revision });
   const user = session.value?.user ?? null;
   const isDemo = session.value?.demo ?? false;
-  const role = isDemo && user?.partnerId ? "Партнер (Тестовый)" : session.value?.demoRole ?? user?.login;
+  const role = session.value?.demoRole ?? user?.login;
   const displayedLogin = user?.partnerId ? partnerLabel(user.partnerId, isDemo) : user?.login;
   const showDemoLogin = isDemo && user === null;
   const reportPermission = can(user, "reports.read_all");
@@ -116,22 +116,62 @@ export function Workspace() {
 }
 
 function ServiceLinks({ links, demo }: { links: NonNullable<Session["links"]>; demo: boolean }) {
-  const airflowHint = demo
-    ? "Пароль для входа в Airflow хранится в .local/secrets/airflow-passwords.json."
-    : "Логин и пароль для Airflow выдаёт администратор установки.";
+  const [target, setTarget] = useState<string>();
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState<Error>();
+  const airflowHint = "Логин и пароль для Airflow выдаёт администратор установки.";
   const destinations = [
-    { label: "Перейти в Airflow", href: links.airflow, title: airflowHint },
-    { label: "Перейти в DAG", href: links.dag, title: airflowHint },
+    { key: "airflow", label: "Перейти в Airflow", href: links.airflow, title: airflowHint },
+    { key: "dag", label: "Перейти в DAG", href: links.dag, title: airflowHint },
     ...(links.apiDocs ? [
-      { label: "Перейти в Swagger", href: links.apiDocs.swagger },
-      { label: "Перейти в ReDoc", href: links.apiDocs.redoc },
+      { key: "swagger", label: "Перейти в Swagger", href: links.apiDocs.swagger },
+      { key: "redoc", label: "Перейти в ReDoc", href: links.apiDocs.redoc },
     ] : []),
   ];
-  return <div className="workspace-links" role="group" aria-label="Ссылки на сервисы">
-    {destinations.map(({ href, label, title }) => <a key={label} href={href} title={title} target="_blank" rel="noreferrer">
-      {label}<Icon name="out" />
-    </a>)}
-  </div>;
+
+  async function proceed() {
+    if (!target || opening) return;
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    setOpening(true);
+    setError(undefined);
+    try {
+      const { href } = await requestJson<{ href: string }>("demo-service", postJson({ target }));
+      if (tab && !tab.closed) tab.location.replace(href);
+      else window.location.assign(href);
+      setTarget(undefined);
+    } catch (error) {
+      tab?.close();
+      setError(error instanceof Error ? error : new Error("Не удалось открыть сервис."));
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  return <>
+    <div className="workspace-links" role="group" aria-label="Ссылки на сервисы">
+      {destinations.map(({ key, href, label, title }) => demo
+        ? <button key={key} type="button" onClick={() => { setTarget(key); setError(undefined); }}>
+          {label}<Icon name="out" />
+        </button>
+        : <a key={key} href={href} title={title} target="_blank" rel="noreferrer">{label}<Icon name="out" /></a>)}
+    </div>
+    {demo && <Modal open={Boolean(target)} title="Демонстрационный доступ" onClose={() => {
+      if (!opening) setTarget(undefined);
+    }}>
+      <Notice tone="warning">
+        <p>В демонстрационных целях пароль для Airflow, DAG, Swagger и Redoc отключены.{" "}
+          <strong>Для рабочей версии - обязательно включить вход по логину и паролю учетной записи.</strong></p>
+      </Notice>
+      <ErrorNotice error={error} />
+      <div className="dialog-actions">
+        <button className="button secondary" type="button" disabled={opening} onClick={() => setTarget(undefined)}>Отмена</button>
+        <button className="button primary" type="button" disabled={opening} onClick={() => void proceed()}>
+          {opening ? "Открываем…" : "Продолжить"}
+        </button>
+      </div>
+    </Modal>}
+  </>;
 }
 
 function EtlWorkspace({ reports, readAirflow, triggerAirflow, demo }: {

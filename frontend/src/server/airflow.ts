@@ -67,13 +67,11 @@ async function boundedJson(response: Response): Promise<unknown> {
   }
 }
 
-async function accessToken(use: Use): Promise<string> {
-  const cached = tokens.get(use);
-  if (cached && cached.until > Date.now()) return cached.token;
+export async function requestAirflowToken(account: { username: string; password: string }): Promise<string> {
   const response = await upstream("/auth/token", {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify(getConfig().airflow[use]),
+    body: JSON.stringify(account),
   });
   if (!response.ok) {
     await response.body?.cancel();
@@ -81,8 +79,15 @@ async function accessToken(use: Use): Promise<string> {
   }
   const data = await boundedJson(response);
   if (!record(data) || typeof data.access_token !== "string") throw unavailable();
-  tokens.set(use, { token: data.access_token, until: Date.now() + 60_000 });
   return data.access_token;
+}
+
+async function accessToken(use: Use): Promise<string> {
+  const cached = tokens.get(use);
+  if (cached && cached.until > Date.now()) return cached.token;
+  const token = await requestAirflowToken(getConfig().airflow[use]);
+  tokens.set(use, { token, until: Date.now() + 60_000 });
+  return token;
 }
 
 async function api(path: string, use: Use = "read", body?: unknown,
