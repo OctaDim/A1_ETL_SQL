@@ -12,7 +12,7 @@ import { useEndpoint } from "./query";
 type Tab = "partners" | "etl" | "catalog" | "demo";
 
 const sections = {
-  partners: { title: "Партнёры", description: "Загрузка файлов и отчёты по загрузкам." },
+  partners: { title: "Партнёры A1", description: "Загрузка файлов и отчёты по загрузкам." },
   etl: { title: "ETL", description: "Партнёрские отчёты и обработка очереди в Airflow." },
   catalog: { title: "Каталог API", description: "Методы, параметры и выполнение запросов к API проекта." },
   demo: { title: "Демонстрационный вход в ETL-API", description: "Учётные записи локального демостенда." },
@@ -43,7 +43,7 @@ export function Workspace() {
   const tabs: { id: Tab; label: string; icon: "files" | "pipeline" | "api" | "key" }[] = [];
   if (showDemoLogin) tabs.push({ id: "demo", label: sections.demo.title, icon: "key" });
   if (can(user, "partner.upload") || can(user, "partner.upload_all") || can(user, "partner.read")) {
-    tabs.push({ id: "partners", label: "Партнёры", icon: "files" });
+    tabs.push({ id: "partners", label: sections.partners.title, icon: "files" });
   }
   if (reportPermission || readAirflow || triggerAirflow) tabs.push({ id: "etl", label: "ETL", icon: "pipeline" });
   if (user) tabs.push({ id: "catalog", label: "API", icon: "api" });

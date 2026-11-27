@@ -220,7 +220,8 @@ try {
   assert.equal(await rejectedRequest.locator(".attention-error").innerText(), "HTTP 422");
   assert.equal((await files()).filter(({ filename }) => /^demo-partner-111-\d{2}\.csv$/.test(filename)).length, 15);
   assert.equal((await csvCheck()).status(), 200);
-  await page.getByRole("tab", { name: "Партнёры" }).click();
+  await page.getByRole("tab", { name: "Партнёры A1", exact: true }).click();
+  await page.getByRole("heading", { name: "Партнёры A1", level: 1, exact: true }).waitFor();
   await page.getByLabel("Файл для ETL").setInputFiles(file);
   const intake = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/api/bff/app/partner-upload"));
@@ -359,7 +360,7 @@ try {
   assert.equal(await page.locator('label:has(input[type="file"][name="body"]) code').innerText(), "body");
   assert.equal((await uploadTo()).status(), 422);
   assert.equal((await uploadTo("unknown-partner")).status(), 422);
-  await page.getByRole("tab", { name: "Партнёры" }).click();
+  await page.getByRole("tab", { name: "Партнёры A1", exact: true }).click();
   const adminUpload = page.getByRole("button", { name: "Загрузить файл", exact: true });
   assert.equal(await adminUpload.isDisabled(), true);
   const uploadPicker = page.getByLabel("Партнёр для загрузки");
