@@ -353,6 +353,7 @@ try {
   const { contents: exportedFiles, suggestedName: csvName } = await page.evaluate(() => window.a1SaveTest);
   assert.equal(csvName, `partner-files-${startDay}-${endDay}.csv`);
   assert.match(exportedFiles, /Партнёр.+ID файла/);
+  assert.match(exportedFiles, /"ID последней обработки","Прочитано\/Принято"/);
   assert.ok(exportedFiles.includes(olderFile.file_id));
   for (const { file_id } of preExisting) assert.ok(exportedFiles.includes(file_id));
   await listExport.click();
@@ -1126,6 +1127,12 @@ try {
   const payload = qualityResponse.data;
   assert.equal(payload.accepted, 1);
   assert.equal(payload.rejected, 1);
+  const listCsv = await page.request.post(bff + "report-export", {
+    headers, data: { action: "csv", scope: { kind: "files", ...testPeriod }, locale: "ru" },
+  });
+  assert.equal(listCsv.status(), 200);
+  const exportedRow = (await listCsv.text()).split("\r\n").find((row) => row.includes(receipt.file_id));
+  assert.match(exportedRow ?? "", new RegExp(`"${payload.attempt_id}","50\\s*%"`));
   assert.ok(Object.keys(payload.reasons).length > 0);
   const partialQuality = await page.request.post(bff + "app/partner-file-report", {
     headers, data: { params: { file_id: partial.file_id } },

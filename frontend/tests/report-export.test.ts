@@ -84,7 +84,12 @@ test("report exports paginate, verify scope, generate PDF and bind SMTP confirma
       assert.equal(url.searchParams.get("order"), "newest");
       const offset = url.searchParams.get("offset")!;
       offsets.push(offset);
-      return result(offset === "0" ? Array.from({ length: 500 }, () => file) : [{ ...file, filename: "last-page.csv" }]);
+      return result(offset === "0"
+        ? Array.from({ length: 500 }, () => ({ ...file, rows_read: 0, accepted: 0 }))
+        : [
+          { ...file, filename: "last-page.csv", latest_attempt: 9, rows_read: 3, accepted: 2 },
+          { ...file, filename: "queued.csv", state: "pending", latest_attempt: null, rows_read: null, accepted: null },
+        ]);
     }
     if (url.pathname === list + "/" + file.file_id) return result({ ...file, attempts: [] });
     const attempt = url.searchParams.get("attempt_id")!;
@@ -120,7 +125,10 @@ test("report exports paginate, verify scope, generate PDF and bind SMTP confirma
   assert.match(csv.headers.get("content-type") ?? "", /^text\/csv/);
   const csvText = await csv.text();
   assert.match(csvText, /"'=ФОРМУЛА\(""пример, CSV""\)"/);
-  assert.match(csvText, /last-page\.csv/);
+  assert.match(csvText, /"ID последней обработки","Прочитано\/Принято","Размер, Б"/);
+  assert.match(csvText, /"processed","2","—","42"/);
+  assert.match(csvText, /"last-page\.csv","[^"]+","processed","9","66,67\s*%","42"/);
+  assert.match(csvText, /"queued\.csv","[^"]+","pending","","—","42"/);
   assert.deepEqual(offsets, ["0", "500"]);
 
   const fileScope = { kind: "file", fileId: file.file_id, attemptId: 1, partnerId: "buyer-a" };
@@ -163,7 +171,7 @@ test("report exports paginate, verify scope, generate PDF and bind SMTP confirma
   assert.equal(message.to, "reports@example.invalid");
   assert.equal(message.from, "sender@example.invalid");
   assert.equal(message.attachments?.length, 1);
-  assert.match(message.attachments?.[0].content?.toString() ?? "", /last-page\.csv/);
+  assert.equal(message.attachments?.[0].content?.toString().replace(/^\uFEFF/, ""), csvText);
 
   const filePreview = await call({ ...csvRequest, scope: fileScope, action: "email-preview" }, operator);
   assert.equal(filePreview.status, 200);

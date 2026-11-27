@@ -35,7 +35,8 @@ CORRECTED_COUNT = """
 """
 FILES = """
     SELECT f.file_id, f.filename, f.received_at, f.checksum, f.byte_count, f.upload_complete,
-           f.state, f.latest_attempt, f.created, f.updated, COALESCE(a.rejected, 0) AS rejected,
+           f.state, f.latest_attempt, f.created, f.updated, a.rows_read, a.accepted,
+           COALESCE(a.rejected, 0) AS rejected,
 """ + CORRECTED_COUNT + FILES_SOURCE + """
     LEFT JOIN etl_test.partner_etl_attempts a ON a.id = f.latest_attempt AND a.file_id = f.file_id
 """ + FILES_SCOPE

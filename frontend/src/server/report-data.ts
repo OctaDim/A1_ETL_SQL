@@ -85,8 +85,10 @@ export async function loadReport(source: ReturnType<typeof exportSource>, scope:
       title: t("Файлы партнёра"),
       context: partner + " · " + displayDate(scope.from, locale) + " — " + displayDate(lastIncludedDay(scope.to), locale),
       sections: [section(t, "Файлы", ["Партнёр", "ID файла", "Файл", "Получен", "Статус", "ID последней обработки",
-        "Размер, Б", "Отклонено", "Скорректировано начислений"], files.map((file) => [
-        source.partner, file.file_id, file.filename, time(file.received_at), file.state, file.latest_attempt, file.byte_count,
+        "Прочитано/Принято", "Размер, Б", "Отклонено", "Скорректировано начислений"], files.map((file) => [
+        source.partner, file.file_id, file.filename, time(file.received_at), file.state, file.latest_attempt,
+        file.rows_read == null || file.accepted == null ? "—" : formatAcceptanceRate(file.accepted, file.rows_read, locale),
+        file.byte_count,
         file.rejected ?? 0, file.corrected ?? 0,
       ]))],
     };

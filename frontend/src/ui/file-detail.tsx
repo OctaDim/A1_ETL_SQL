@@ -16,6 +16,7 @@ type Money = string;
 export type FileRow = {
   file_id: string; filename: string; received_at: string; state: string; byte_count: number;
   upload_complete: boolean | number; latest_attempt: number | null; rejected?: number; corrected?: number;
+  rows_read?: number | null; accepted?: number | null;
 };
 
 export type AttemptRow = {
