@@ -41,15 +41,18 @@ export function useQuery<T>(
 }
 
 export function useOperation<T>(
-  operation: string, params: Params = {}, { partnerId, revision = 0, enabled = true, keepDataOnRefresh = false }: {
-    partnerId?: string; revision?: number; enabled?: boolean; keepDataOnRefresh?: boolean;
+  operation: string, params: Params = {}, {
+    partnerId, revision = 0, enabled = true, keepDataOnRefresh = false, keepDataOnPageChange = false,
+  }: {
+    partnerId?: string; revision?: number; enabled?: boolean; keepDataOnRefresh?: boolean; keepDataOnPageChange?: boolean;
   } = {},
 ) {
   const serialized = JSON.stringify(params);
   const load = useCallback((signal: AbortSignal) => execute<T>(
     operation, { params: JSON.parse(serialized) as Params, partnerId, signal },
   ), [operation, partnerId, serialized]);
-  const key = [operation, partnerId, serialized].join("|");
+  const { offset, ...filters } = params;
+  const key = [operation, partnerId, keepDataOnPageChange ? JSON.stringify(filters) : serialized].join("|");
   return useQuery<AppResult<T>>(keepDataOnRefresh ? key : key + "|" + revision, load, { enabled, revision });
 }
 

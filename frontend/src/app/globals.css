@@ -339,6 +339,10 @@ input::file-selector-button {
 .status-blue { background: var(--blue-wash); color: var(--blue); }
 .status-red { background: var(--red-wash); color: var(--red); outline: 1px solid #dca8a3; outline-offset: -1px; font-weight: 750; }
 .status-slate { background: #edf1f2; color: #40565e; }
+.status:is([data-status="processed"], [data-status="partial"], [data-status="duplicate"], [data-status="record_corrections"]) {
+  outline: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  outline-offset: -1px;
+}
 .file-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 
 .table-scroll { overflow: auto; width: 100%; max-block-size: var(--table-window-height, none); border: 1px solid var(--border); border-radius: .38rem; }

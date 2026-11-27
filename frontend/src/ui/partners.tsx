@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { apiDateRange, defaultReportDateRange, formatTime } from "./calendar";
+import { apiDateRange, defaultReportDateRange, formatTime, minskDay } from "./calendar";
 import { ChargeComparison, type ChargeSnapshot } from "./charge-comparison";
 import { can, partnerLabel, type Params, type PartnerChoices, type User } from "./client";
 import { ErrorNotice, Icon, Notice, Pager, RejectedCount, Status, Table, Timing, type Column } from "./components";
@@ -37,8 +37,8 @@ export function Partners({ user, demo, active }: { user: User; demo: boolean; ac
   const partnerId = uploadAll ? chosen || undefined : undefined;
   const mayRead = can(user, "partner.read") || Boolean(partnerId && can(user, "reports.read_all"));
   const files = useOperation<FileRow[]>("partner-files", {
-    ...apiDateRange(range), limit: String(PAGE_SIZE), offset: String(offset),
-  }, { partnerId, revision, enabled: active && mayRead, keepDataOnRefresh: true });
+    ...apiDateRange(range), order: "newest", limit: String(PAGE_SIZE), offset: String(offset),
+  }, { partnerId, revision, enabled: active && mayRead, keepDataOnRefresh: true, keepDataOnPageChange: true });
 
   return <div className="workspace-grid">
     <ErrorNotice error={partners.error} />
@@ -48,10 +48,12 @@ export function Partners({ user, demo, active }: { user: User; demo: boolean; ac
         setOffset(0);
         setSelection(undefined);
         setQueuedFile(undefined);
-      } : undefined} onReceived={() => {
-        setOffset(0);
+      } : undefined} onFileChange={mayRead ? (file, registered) => {
+        const receivedDay = minskDay(new Date(file.received_at));
+        if (receivedDay < range.from || receivedDay > range.to) return;
+        if (registered) setOffset(0);
         setRevision((current) => current + 1);
-      }} onOpenReport={mayRead ? (receipt, opener) => {
+      } : undefined} onOpenReport={mayRead ? (receipt, opener) => {
         setQueuedFile(receipt.state === "queued" ? receipt.file_id : undefined);
         setSelection(receipt.file_id, opener);
       } : undefined} />}
@@ -107,7 +109,7 @@ function reportTable(view: View, rows: ReportRow[], onSelect: SelectFile, select
           onClick={(event) => onSelect(row.file_id, event.currentTarget)}>
           <code className="id">{row.file_id}</code><Icon name="chevron" />
         </button> },
-        { label: "Попытка", cell: (row) => row.attempt_id },
+        { label: "ID обработки", cell: (row) => row.attempt_id },
         { label: "Статус", cell: (row) => <FileStatus state={row.state} rejected={row.rejected} corrected={row.corrected} /> },
         { label: "Прочитано", numeric: true, cell: (row) => row.rows_read },
         { label: "Принято", numeric: true, cell: (row) => row.accepted },

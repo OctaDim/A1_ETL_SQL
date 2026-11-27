@@ -42,6 +42,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
 }
 
 const statuses: Record<string, [label: string, tone: string]> = {
+  awaiting_registration: ["Ожидает регистрации", "amber"],
   pending: ["Ожидает обработки", "amber"],
   queued: ["В очереди", "amber"],
   scheduled: ["Запланировано", "amber"],
@@ -58,14 +59,16 @@ const statuses: Record<string, [label: string, tone: string]> = {
   removed: ["Удалено", "slate"],
   invalid: ["Ошибка в файле", "red"],
   record_errors: ["Ошибки записей", "red"],
-  record_corrections: ["Скорректированные записи", "blue"],
+  record_corrections: ["Корректировки", "blue"],
   failed: ["Ошибка", "red"],
   upstream_failed: ["Ошибка предыдущего шага", "red"],
 };
 
 export function Status({ value }: { value?: string | null }) {
   const [label, tone] = value ? (statuses[value] ?? [value, "slate"]) : ["Без статуса", "slate"];
-  return <span className={"status status-" + tone}><span className="status-dot" aria-hidden="true" />{label}</span>;
+  return <span className={"status status-" + tone} data-status={value ?? undefined}>
+    <span className="status-dot" aria-hidden="true" />{label}
+  </span>;
 }
 
 export type AttentionTone = "error" | "warning";

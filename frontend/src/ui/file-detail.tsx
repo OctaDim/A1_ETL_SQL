@@ -102,7 +102,7 @@ function FileChanges({ id, attemptId, partnerId, kind }: {
   }, { partnerId, revision });
 
   return <>
-    <p className="hint">Попытка № {attemptId}</p>
+    <p className="hint">ID обработки {attemptId}</p>
     {changes.loading && <Notice>Загружаем историю начислений…</Notice>}
     <ErrorNotice error={changes.error} onRetry={() => setRevision((current) => current + 1)} />
     {changes.value && <>
@@ -243,7 +243,7 @@ export function FileDetail({ id, partnerId, received, onClose, headingRef }: {
         <Table label="Попытки обработки" rows={value.attempts} rowKey={(row) => row.attempt_id}
           empty="На этой странице попыток нет."
           columns={[
-            { label: "Попытка", cell: (row) => <button className="text-button" type="button"
+            { label: "ID обработки", cell: (row) => <button className="text-button" type="button"
               aria-pressed={(attemptId ?? value.latest_attempt) === row.attempt_id}
               onClick={() => setAttemptId(row.attempt_id)}>{"№ " + row.attempt_id}</button> },
             { label: "Создана", cell: (row) => formatTime(row.created) },

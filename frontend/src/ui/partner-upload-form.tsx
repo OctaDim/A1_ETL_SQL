@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { partnerLabel, uploadPartnerFile, type AppResult, type UploadReceipt } from "./client";
-import { AttentionValue, ErrorNotice, Icon, Status, Table, Timing } from "./components";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
+import { BrowserError, execute, partnerLabel, uploadPartnerFile, type AppResult, type UploadReceipt } from "./client";
+import { AttentionValue, ErrorNotice, Icon, Table, Timing } from "./components";
+import { FileStatus, type FileRow } from "./file-detail";
+
+const STATUS_POLL_MS = 4000;
+type FileChange = (file: FileRow, registered: boolean) => void;
 
 type UploadRow = {
   id: number;
@@ -12,33 +16,72 @@ type UploadRow = {
   error?: Error;
 };
 
-function ReceiptStatus({ row }: { row: UploadRow }) {
-  if (row.error) return <ErrorNotice error={row.error} />;
-  const receipt = row.receipt;
-  if (!receipt) {
-    if (!row.started) return "В очереди на отправку";
-    return row.sent >= row.size ? "Ожидает подтверждения" : "Отправляется";
-  }
-  const partial = receipt.data.upload_complete === false;
+function ProcessingStatus({ result, partnerId, onFileChange }: {
+  result: AppResult<UploadReceipt>; partnerId?: string; onFileChange?: FileChange;
+}) {
+  const [file, setFile] = useState<FileRow>();
+  const { file_id: fileId, state: initialState, upload_complete: complete } = result.data;
+  const mayRead = Boolean(onFileChange);
+  const publish = useEffectEvent((current: FileRow, registered: boolean) => onFileChange?.(current, registered));
+
+  useEffect(() => {
+    if (!mayRead) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    let previousState: string | undefined;
+
+    async function refresh() {
+      try {
+        const { data } = await execute<FileRow>("partner-file", { params: { file_id: fileId, limit: "1" }, partnerId, signal });
+        if (signal.aborted) return;
+        if (data.state !== previousState) {
+          const registered = previousState === undefined;
+          previousState = data.state;
+          setFile(data);
+          publish(data, registered);
+        }
+        if (data.state !== "pending") return;
+      } catch (error) {
+        if (error instanceof BrowserError && (error.status === 401 || error.status === 403)) return;
+      }
+      if (!signal.aborted) timer = window.setTimeout(refresh, STATUS_POLL_MS);
+    }
+
+    void refresh();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [fileId, mayRead, partnerId]);
+
+  const uploadComplete = file?.upload_complete ?? complete;
+  const partial = uploadComplete === false || uploadComplete === 0;
   return <div className="actions">
     <strong>{partial ? "Принята часть файла" : "Файл принят"}</strong>
-    <Status value={receipt.data.state} />
-    <AttentionValue tone={partial ? "warning" : undefined}>HTTP {receipt.status}</AttentionValue>
-    <Timing milliseconds={receipt.db_elapsed_ms} />
+    <FileStatus state={file?.state ?? (initialState === "queued" ? "awaiting_registration" : initialState)}
+      rejected={file?.rejected} corrected={file?.corrected} />
+    <AttentionValue tone={partial ? "warning" : undefined}>HTTP {result.status}</AttentionValue>
+    <Timing milliseconds={result.db_elapsed_ms} />
   </div>;
 }
 
-export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onReceived, onOpenReport }: {
+function ReceiptStatus({ row, partnerId, onFileChange }: { row: UploadRow; partnerId?: string; onFileChange?: FileChange }) {
+  if (row.error) return <ErrorNotice error={row.error} />;
+  if (row.receipt) return <ProcessingStatus result={row.receipt} partnerId={partnerId} onFileChange={onFileChange} />;
+  if (!row.started) return "В очереди на отправку";
+  return row.sent >= row.size ? "Ожидает подтверждения" : "Отправляется";
+}
+
+export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onFileChange, onOpenReport }: {
   partnerId?: string;
   uploadPartners?: string[];
   choosePartner?: (partnerId: string) => void;
   demo: boolean;
-  onReceived: () => void;
+  onFileChange?: FileChange;
   onOpenReport?: (receipt: UploadReceipt, opener: HTMLButtonElement) => void;
 }) {
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [busy, setBusy] = useState(false);
   const batch = useRef<AbortController | null>(null);
+  const nextRowId = useRef(0);
 
   useEffect(() => () => batch.current?.abort(), []);
 
@@ -52,24 +95,26 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onR
     const controller = new AbortController();
     batch.current = controller;
     const { signal } = controller;
+    const entries = files.map((file) => ({ file, id: nextRowId.current++ }));
     setBusy(true);
-    setRows(files.map((file, id) => ({ id, filename: file.name, size: file.size, sent: 0, started: false })));
+    setRows((previous) => [
+      ...entries.map(({ file, id }) => ({ id, filename: file.name, size: file.size, sent: 0, started: false })),
+      ...previous,
+    ]);
     input.value = "";
 
     function update(id: number, fields: Partial<UploadRow>) {
       if (!signal.aborted) setRows((previous) => previous.map((row) => row.id === id ? { ...row, ...fields } : row));
     }
 
-    let received = false;
     try {
-      for (const [id, file] of files.entries()) {
+      for (const { id, file } of entries) {
         if (signal.aborted) return;
         update(id, { started: true });
         try {
           const receipt = await uploadPartnerFile(file, {
             partnerId, signal, onProgress: (sent) => update(id, { sent }),
           });
-          received = true;
           update(id, { receipt });
         } catch (error) {
           update(id, { error: error instanceof Error ? error : new Error("Загрузить файл не удалось.") });
@@ -77,10 +122,7 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onR
       }
     } finally {
       batch.current = null;
-      if (!signal.aborted) {
-        if (received) onReceived();
-        setBusy(false);
-      }
+      if (!signal.aborted) setBusy(false);
     }
   }
 
@@ -111,7 +153,7 @@ export function UploadForm({ partnerId, uploadPartners, choosePartner, demo, onR
             <progress value={percent} max={100} aria-label={"Передача файла " + row.filename} /><span>{percent}%</span>
           </div>;
         } },
-        { label: "Результат", cell: (row) => <ReceiptStatus row={row} /> },
+        { label: "Результат", cell: (row) => <ReceiptStatus row={row} partnerId={partnerId} onFileChange={onFileChange} /> },
         ...(onOpenReport ? [{ label: "Отчёт", cell: ({ receipt }: UploadRow) => receipt && (
           <button type="button" className="button small secondary"
             onClick={(event) => onOpenReport(receipt.data, event.currentTarget)}>Отчет по файлу</button>

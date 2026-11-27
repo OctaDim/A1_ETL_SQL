@@ -61,7 +61,8 @@ async function verifyFileListRefresh(page, button, visibleElements) {
 let browser;
 try {
   browser = await chromium.launch();
-  const page = await browser.newPage({ baseURL: origin, timezoneId: "Europe/Minsk", reducedMotion: "reduce" });
+  const browserOptions = { baseURL: origin, timezoneId: "Europe/Minsk", reducedMotion: "reduce" };
+  let page = await browser.newPage(browserOptions);
   await page.goto("/");
   await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
   assert.equal(await page.getByRole("tab").count(), 1);
@@ -221,7 +222,7 @@ try {
   const uploadFrom = page.locator('#panel-partners input[name="from"]');
   await uploadFrom.fill(calendarToday);
   await uploadFrom.click();
-  const datesDialog = page.getByRole("dialog", { name: "Календарь — С", exact: true });
+  let datesDialog = page.getByRole("dialog", { name: "Календарь — С", exact: true });
   assert.equal(await datesDialog.getAttribute("popover"), "auto");
   const markedDay = datesDialog.locator(".calendar-day.has-data").first();
   await markedDay.waitFor();
@@ -268,7 +269,33 @@ try {
   assert.equal((await csvCheck()).status(), 200);
   await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
   await page.getByRole("heading", { name: "Партнёры", level: 1, exact: true }).waitFor();
-  stage = "пакетная загрузка с порядком, отдельными результатами и ошибкой одного файла";
+  stage = "пакетная загрузка и обновление первой страницы при более чем 20 файлах за период";
+  const dayAfter = (day, days) => new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+  const startDay = dayAfter(calendarToday, -1);
+  const endDay = dayAfter(calendarToday, 1);
+  const testPeriod = { from: startDay, to: dayAfter(endDay, 1) };
+  const preExisting = await files(testPeriod);
+  for (let i = preExisting.length; i < 21; i++) {
+    const seed = await page.request.post(bff + "app/partner-upload", {
+      headers: { ...headers, "Content-Type": "application/octet-stream", "X-Filename-UTF8": `older-${tag}-${i}.csv` },
+      data: Buffer.from(`older sample ${tag}-${i}`),
+    });
+    assert.equal(seed.status(), 201);
+  }
+  assert.ok((await files(testPeriod)).length > 20);
+  const partnerPanel = page.locator("#panel-partners");
+  const partnerList = partnerPanel.getByRole("table", { name: "Загрузки партнёра" });
+  const partnerFrom = partnerPanel.getByLabel("С", { exact: true });
+  const partnerTo = partnerPanel.getByLabel("По", { exact: true });
+  await partnerFrom.fill(startDay);
+  await partnerTo.fill(endDay);
+  await partnerPanel.getByRole("button", { name: "Применить", exact: true }).click();
+  await partnerList.getByRole("columnheader", { name: "Файл", exact: true }).waitFor();
+  const firstListedFile = partnerList.locator("tbody tr").first().getByRole("button");
+  const [olderFile] = await files({ ...testPeriod, offset: "20", limit: "1", order: "newest" });
+  await partnerPanel.getByRole("button", { name: "Далее", exact: true }).click();
+  await firstListedFile.filter({ hasText: olderFile.filename }).waitFor();
+
   const blockedName = `rejected-${tag}.csv`;
   const invalidName = `unknown-format-${tag}.txt`;
   const uploadsPath = (url) => url.pathname === bff + "app/partner-upload";
@@ -277,12 +304,40 @@ try {
     uploadsPath(new URL(response.url())) && uploadName(response.request()) === name);
   const sentNames = [];
   const { promise: uploadGate, resolve: releaseUpload } = Promise.withResolvers();
+  const { promise: nextUploadGate, resolve: releaseNextUpload } = Promise.withResolvers();
+  let deferredId;
+  let visibleInOracle = false;
+  let missingLookups = 0;
+  const fileStatusPath = (url) => url.pathname === bff + "app/partner-file";
+  const listPath = (url) => url.pathname === bff + "app/partner-files";
+  await page.route(fileStatusPath, async (route, request) => {
+    if (deferredId && request.postDataJSON().params.file_id === deferredId && !visibleInOracle) {
+      missingLookups++;
+      await route.fulfill({ status: 404, json: { error: "File not found" } });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.route(listPath, async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    if (deferredId && !visibleInOracle && response.ok()) {
+      payload.data = payload.data.filter(({ file_id }) => file_id !== deferredId);
+    }
+    await route.fulfill({ response, json: payload });
+  });
   await page.route(uploadsPath, async (route, request) => {
     const name = uploadName(request);
     sentNames.push(name);
     if (name === filename) await uploadGate;
     if (name === blockedName) {
+      await nextUploadGate;
       await route.fulfill({ status: 413, json: { error: "Превышен допустимый размер файла." } });
+    } else if (name === invalidName) {
+      const response = await route.fetch();
+      assert.equal(response.status(), 201);
+      deferredId = (await response.json()).data.file_id;
+      await route.fulfill({ status: 202, json: { data: { file_id: deferredId, state: "queued" }, db_elapsed_ms: null } });
     } else {
       await route.continue();
     }
@@ -292,24 +347,47 @@ try {
     { name: invalidName, mimeType: "text/plain", buffer: Buffer.from(`invalid CSV format ${tag}`) },
   ]);
   const uploadResults = page.getByRole("table", { name: "Результаты загрузки" });
-  const uploadRow = (name) => uploadResults.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
-  const intake = receivedUpload(filename);
-  const invalidIntake = receivedUpload(invalidName);
+  const partnerObserver = page;
+  const uploadRow = (name) => uploadResults.getByRole("row").filter({ has: partnerObserver.getByText(name, { exact: true }) });
+  const receipts = Promise.all([receivedUpload(filename), receivedUpload(invalidName)]);
+  void receipts.catch(() => undefined);
   try {
     await page.getByRole("button", { name: "Загрузить файлы", exact: true }).click();
     await uploadRow(invalidName).getByText("В очереди на отправку", { exact: true }).waitFor();
     assert.equal(await uploadRow(invalidName).getByRole("progressbar").getAttribute("value"), "0");
+    const refreshList = partnerPanel.getByRole("button", { name: "Обновить список", exact: true });
+    await refreshList.evaluate((button) => button.scrollIntoView({ block: "start" }));
+    const listScroll = await scrollAfterPaint(page);
+    const orderedRefresh = page.waitForRequest((request) => listPath(new URL(request.url())) &&
+      request.postDataJSON().params.order === "newest", { timeout: 12000 });
+    releaseUpload();
+    await orderedRefresh;
+    await firstListedFile.filter({ hasText: filename }).waitFor();
+    assert.equal(await scrollAfterPaint(page), listScroll);
+    assert.equal(await partnerFrom.inputValue(), startDay);
+    assert.equal(await partnerTo.inputValue(), endDay);
     await page.getByRole("tab", { name: "API", exact: true }).click();
   } finally {
     releaseUpload();
+    releaseNextUpload();
   }
-  const intakeResponse = await intake;
+  const [intakeResponse, invalidResponse] = await receipts;
   assert.ok([201, 202].includes(intakeResponse.status()));
-  const invalidResponse = await invalidIntake;
   assert.ok([201, 202].includes(invalidResponse.status()));
   assert.deepEqual(sentNames, [filename, blockedName, invalidName]);
   await page.unroute(uploadsPath);
   await page.getByRole("tab", { name: "Партнёры", exact: true }).click();
+  stage = "ожидание и повторная проверка отложенной регистрации";
+  await uploadRow(invalidName).getByText("Ожидает регистрации", { exact: true }).waitFor();
+  await partnerList.getByRole("button", { name: filename, exact: true }).waitFor();
+  assert.equal(await partnerList.getByRole("button", { name: invalidName, exact: true }).count(), 0);
+  for (let retry = 0; retry < 40 && missingLookups < 2; retry++) await setTimeout(250);
+  assert.ok(missingLookups >= 2, "Карточка ещё не зарегистрированного файла должна запрашиваться повторно");
+  visibleInOracle = true;
+  await firstListedFile.filter({ hasText: invalidName }).waitFor();
+  await uploadRow(invalidName).getByText("Ожидает обработки", { exact: true }).waitFor();
+  await page.unroute(fileStatusPath);
+  await page.unroute(listPath);
   assert.match(await uploadRow(blockedName).getByRole("alert").innerText(), /413/);
   assert.equal(await uploadRow(blockedName).getByRole("button", { name: "Отчет по файлу" }).count(), 0);
   const receipt = (await intakeResponse.json()).data;
@@ -361,9 +439,14 @@ try {
   assert.equal(partial.byte_count, fragment.length);
 
   stage = "проверка чужого файла и операторских прав";
+  page = await browser.newPage(browserOptions);
+  await page.goto("/");
+  await page.getByRole("tab", { name: demoTab, selected: true }).waitFor();
+  datesDialog = page.getByRole("dialog", { name: "Календарь — С", exact: true });
   await login("partner-333");
   assert.equal((await detail()).status(), 404);
   assert.equal((await detail("local-demo")).status(), 403);
+  assert.ok(!(await files(testPeriod)).some((row) => [filename, invalidName].includes(row.filename)));
   const demoFilesB = await registeredDemoFiles("partner-333", 10);
   const forbidden = await page.request.post(bff + "airflow/runs", { headers, data: { confirmationId: randomUUID() } });
   assert.equal(forbidden.status(), 403);
@@ -579,6 +662,9 @@ try {
     return result;
   });
   assert.deepEqual(scrollResult, { moved: true, sameHeader: true });
+  await reportChoices.getByRole("button", { name: "Попытки и качество", exact: true }).click();
+  await page.getByRole("table", { name: "Попытки и качество" })
+    .getByRole("columnheader", { name: "ID обработки", exact: true }).waitFor();
   const airflowsButton = sections.getByRole("button", { name: "Отчеты по запускам AIRFLOW", exact: true });
   const airflowIcon = airflowsButton.locator("img[alt='']");
   assert.ok(await airflowIcon.evaluate(async (image) => {
@@ -638,6 +724,15 @@ try {
   });
   assert.equal(invalidUploadedReport.status(), 200);
   assert.equal((await invalidUploadedReport.json()).data.file_error, "invalid_header");
+  stage = "ETL обновляет обе строки в форме и списке без перезагрузки партнёрской страницы";
+  await uploadRow(filename).getByText("Обработан", { exact: true }).waitFor();
+  await uploadRow(filename).getByText("Ошибки записей", { exact: true }).waitFor();
+  await uploadRow(invalidName).getByText("Ошибка в файле", { exact: true }).waitFor();
+  await partnerList.getByRole("row").filter({ hasText: filename }).getByText("Обработан", { exact: true }).waitFor();
+  await partnerList.getByRole("row").filter({ hasText: invalidName }).getByText("Ошибка в файле", { exact: true }).waitFor();
+  assert.equal(await partnerFrom.inputValue(), startDay);
+  assert.equal(await partnerTo.inputValue(), endDay);
+  await partnerObserver.close();
 
   stage = "сводки по абонентам, корректировки и ошибки в автоматически созданных CSV";
   await login("specialist-a1");
@@ -841,6 +936,8 @@ try {
   assert.equal(await uploadedRow.locator(".file-status .status-red").innerText(), "Ошибки записей");
   await uploadedFile.click();
   await waitForDetailHeading(page, report.getByRole("heading", { name: filename, exact: true }));
+  await report.getByRole("table", { name: "Попытки обработки" })
+    .getByRole("columnheader", { name: "ID обработки", exact: true }).waitFor();
   await report.getByRole("heading", { name: "Качество данных" }).waitFor();
   assert.deepEqual(await report.locator(".detail-meta .file-status .status").allTextContents(), ["Обработан", "Ошибки записей"]);
   await report.getByRole("table", { name: "Принятые записи" }).getByText(firstCall, { exact: true }).waitFor();
