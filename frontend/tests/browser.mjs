@@ -36,6 +36,33 @@ function scrollAfterPaint(page) {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)))));
 }
 
+async function checkCompactFileTable(page, scrollPort) {
+  const original = page.viewportSize();
+  await page.setViewportSize({ width: 1024, height: original.height });
+  const desktop = await scrollPort.evaluate((element) => {
+    const headings = [...element.querySelectorAll("th")].slice(-3);
+    const label = document.createRange();
+    label.selectNode(headings[0].querySelector(".table-heading").firstChild);
+    return {
+      fits: element.scrollWidth <= element.clientWidth + 1,
+      scrollsVertically: element.scrollHeight > element.clientHeight,
+      widths: headings.map((heading) => heading.getBoundingClientRect().width),
+      idLines: label.getClientRects().length,
+    };
+  });
+  assert.ok(desktop.fits && desktop.scrollsVertically && desktop.widths.every((width) => width < 120)
+    && desktop.idLines >= 2 && desktop.idLines <= 3, JSON.stringify(desktop));
+  await page.setViewportSize({ width: 430, height: original.height });
+  assert.ok(await scrollPort.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+    const last = element.querySelector("th:last-child");
+    const reachable = element.scrollLeft > 0 && last.getBoundingClientRect().right <= element.getBoundingClientRect().right;
+    element.scrollLeft = 0;
+    return reachable;
+  }), "The last column should be reachable by horizontal scrolling on narrow screens");
+  await page.setViewportSize(original);
+}
+
 async function installSavePicker(page, cancel = false) {
   await page.evaluate((cancelled) => {
     window.a1SaveTest = { opened: false, saved: false };
@@ -334,6 +361,7 @@ try {
   const listHeadings = await partnerList.getByRole("columnheader").allTextContents();
   const shareIndex = listHeadings.indexOf("ID последней обработки") + 1;
   assert.equal(listHeadings[shareIndex], "Прочитано/Принято");
+  await checkCompactFileTable(page, partnerPanel.getByRole("region", { name: "Загрузки партнёра", exact: true }));
   const fileHeader = partnerList.getByRole("columnheader", { name: "Файл", exact: true });
   const receiptDateHeader = partnerList.getByRole("columnheader", { name: "Получен", exact: true });
   await expectHint(receiptDateHeader.locator(".table-heading"), "Дата и время приёма файла сервером.");
@@ -826,6 +854,7 @@ try {
     return result;
   });
   assert.deepEqual(scrollResult, { moved: true, sameHeader: true });
+  await checkCompactFileTable(page, fileViewport);
   await reportChoices.getByRole("button", { name: "Попытки и качество", exact: true }).click();
   await page.getByRole("table", { name: "Попытки и качество" })
     .getByRole("columnheader", { name: "ID обработки", exact: true }).waitFor();

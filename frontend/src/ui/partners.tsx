@@ -84,7 +84,7 @@ export function Partners({ user, demo, active }: { user: User; demo: boolean; ac
       {files.loading && <Notice>{t("Загружаем файлы партнёра…")}</Notice>}
       <ErrorNotice error={files.error} onRetry={() => setRevision((value) => value + 1)} />
       {files.value && <>
-        <Table label={t("Загрузки партнёра")} rows={files.value.data} rowKey={(row) => row.file_id}
+        <Table label={t("Загрузки партнёра")} className="partner-file-list" rows={files.value.data} rowKey={(row) => row.file_id}
           selectedKey={selected ?? undefined} columns={fileColumns(t, locale, setSelection, selected ?? null)} />
         <Pager size={PAGE_SIZE} offset={offset} count={files.value.data.length} onChange={setOffset} />
       </>}
@@ -122,7 +122,7 @@ function reportTable(t: Translate, locale: Locale, view: View, rows: ReportRow[]
   const label = t(views[view].title);
   switch (view) {
     case "files":
-      return <Table key={view} label={label} rows={rows as FileRow[]} rowKey={(row) => row.file_id}
+      return <Table key={view} label={label} className="partner-file-list" rows={rows as FileRow[]} rowKey={(row) => row.file_id}
         selectedKey={selected ?? undefined} columns={fileColumns(t, locale, onSelect, selected)} />;
     case "attempts":
       return <Table key={view} label={label} rows={rows as AttemptRow[]} rowKey={(row) => row.attempt_id} columns={[

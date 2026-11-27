@@ -151,11 +151,12 @@ function SortIcon({ direction }: { direction?: SortDirection }) {
   </svg>;
 }
 
-export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selectedKey, empty = "Записей за выбранный период нет." }: {
+export function Table<Row>({ rows, columns, rowKey, rowClassName, className, label, selectedKey, empty = "Записей за выбранный период нет." }: {
   rows: Row[];
   columns: Column<Row>[];
   rowKey: (row: Row) => string | number;
   rowClassName?: (row: Row) => string | undefined;
+  className?: string;
   label: string;
   selectedKey?: string | number;
   empty?: string;
@@ -202,7 +203,7 @@ export function Table<Row>({ rows, columns, rowKey, rowClassName, label, selecte
 
   if (displayedRows.length === 0) return <Notice>{t(empty)}</Notice>;
   return <div ref={scrollPort} className="table-scroll" tabIndex={0} role="region" aria-label={label}>
-    <table ref={tableRef}>
+    <table ref={tableRef} className={className}>
       <caption className="sr-only">{label}</caption>
       <thead><tr>{columns.map(({ label, numeric, sort }, index) => {
         const current = sort && order?.index === index ? direction : undefined;

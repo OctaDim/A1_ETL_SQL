@@ -452,8 +452,14 @@ td.numeric, th.numeric { text-align: end; font-variant-numeric: tabular-nums; }
 td .id { min-width: 7rem; max-width: 18rem; }
 td .file-link { min-inline-size: 10rem; }
 .partner-file-reports td:has(> .file-status) { min-inline-size: clamp(13rem, 35vw, 26rem); }
-.partner-file-reports .file-link { overflow-wrap: anywhere; }
-.partner-file-reports td > time { white-space: nowrap; }
+.partner-file-list .file-link { overflow-wrap: anywhere; }
+.partner-file-list td > time { white-space: nowrap; }
+.partner-file-list :is(th, td):nth-last-child(-n+3) { padding-inline: .4rem; }
+.partner-file-list th:nth-last-child(-n+3) { inline-size: 1%; white-space: normal; }
+.partner-file-list th:nth-last-child(-n+3) .table-heading { inline-size: 6.6rem; gap: .2rem; overflow-wrap: anywhere; }
+.partner-file-list th:last-child .table-heading { inline-size: 5.4rem; }
+.partner-file-list th:nth-last-child(-n+3) .table-sort-button { flex: none; }
+.partner-file-list td:nth-last-child(-n+3) { white-space: nowrap; }
 .pager { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-block-start: .7rem; }
 .pager span { margin-inline-end: .25rem; color: var(--muted); font-size: .83rem; }
 .file-report { margin-block-start: 1rem; padding-block-start: .5rem; border-block-start: 1px solid var(--border); }
@@ -614,6 +620,9 @@ dialog h2 { margin-bottom: .8rem; }
 .calendar-legend { display: flex; align-items: center; gap: .4rem; margin-block-start: .7rem; }
 .calendar-swatch { inline-size: 1em; block-size: 1em; border-radius: .2rem; }
 
+@media (max-width: 72rem) {
+  .partner-file-reports .partner-file-list td:has(> .file-status) { min-inline-size: max(13rem, 24vw); }
+}
 @media (max-width: 52rem) {
   .catalog-layout { grid-template-columns: minmax(0, 1fr); }
   .operation-list { max-height: 19rem; overflow-y: auto; }
