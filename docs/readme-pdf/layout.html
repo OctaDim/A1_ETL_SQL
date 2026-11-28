@@ -123,37 +123,32 @@ pre{font:8.7pt/1.45 "DejaVu Sans Mono",Consolas,monospace;background:#142d35;col
 
 
 <section class="sheet" id="etl-os">
-  <header class="heading"><p class="kicker">Архитектура · локальный стенд</p><h2>ETL+OS Workflow</h2></header>
+  <header class="heading"><p class="kicker">A1 ETL SQL</p><h2>АРХИТЕКТУРА</h2></header>
   <figure>
-    <div class="schema" role="img" aria-label="На хосте Linux Next.js обращается к FastAPI, FastAPI сохраняет поток на диск, процессы Airflow запускают Python, а API и ETL подключаются к Oracle в Docker">
-      <h3>Linux · сетевой доступ, процессы и хранилища</h3>
-      <div class="schema-link">Внешние входы ↓ браузер через Next.js или HTTP-клиент напрямую в FastAPI</div>
-      <div class="flow">
-        <div><strong>Next.js · BFF</strong><span>Веб-сеанс и роли. HTTP-запросы к FastAPI и Airflow.</span></div>
-        <div><strong>FastAPI · Uvicorn</strong><span>Поток байтов, SHA-256, регистрация и отчёты Oracle.</span></div>
-        <div><strong>Файловая очередь Linux</strong><span>Приватные исходники и метаданные в <code>A1_INBOX</code>.</span></div>
+    <div class="schema" role="img" aria-label="ETL+OS Workflow. FastAPI принимает файл, Python проверяет данные, Oracle записывает результат, Airflow показывает выполнение, BFF и FastAPI выдают отчёты.">
+      <h3>ETL+OS Workflow (Extract-Transform-Load-Observe-Serve)</h3>
+      <div class="flow after">
+        <div><strong>Extract</strong><span>FastAPI · приём файла и SHA-256</span></div>
+        <div><strong>Transform</strong><span>Python · валидация, дубли и пакеты</span></div>
+        <div><strong>Load</strong><span>Oracle · транзакция, MERGE и история</span></div>
+        <div><strong>Observe</strong><span>Airflow · запуски, попытки и журнал</span></div>
+        <div><strong>Serve</strong><span>BFF и FastAPI · отчёты и витрина</span></div>
       </div>
-      <div class="schema-link">Управление запуском ↓ Airflow читает DAG и запускает задачу Python</div>
-      <div class="flow">
-        <div><strong>Процессы Airflow</strong><span>API и UI, Scheduler, DAG Processor. Метаданные локального Airflow в SQLite.</span></div>
-        <div><strong>Python ETL</strong><span>Отдельный процесс воркера. Читает очередь и проверяет CSV пакетами.</span></div>
-        <div><strong>Oracle 19c · Docker</strong><span>Подключение TCPS. Транзакция на файл, витрина и история. Данные в Docker-томе.</span></div>
-      </div>
-      <div class="schema-link">FastAPI ↔ Oracle · регистрация и чтение <span aria-hidden="true">│</span> ETL ↔ очередь и Oracle · чтение и запись</div>
     </div>
-    <figcaption>ОС предоставляет loopback, файловую систему и блокировки. Скрипт стенда запускает приложения как процессы, а Oracle — как контейнер с отдельным томом.</figcaption>
+    <figcaption>От полученных байтов до проверяемого результата. Airflow фиксирует ход выполнения, а кабинет и API показывают результат по файлу.</figcaption>
   </figure>
   <table>
-    <thead><tr><th>Граница</th><th>Как она участвует в workflow</th></tr></thead>
+    <thead><tr><th>Этап</th><th>Реализация и проверяемый результат</th></tr></thead>
     <tbody>
-      <tr><td>HTTP и роли</td><td>Из браузера запросы идут через BFF. HTTP-клиент партнёра может обратиться к FastAPI напрямую со своим токеном.</td></tr>
-      <tr><td>Приём на диск</td><td>Файл пишется во временный каталог. После получения байтов и метаданных каталог публикуется атомарным переименованием. <code>flock</code> координирует запись, обработку и очистку.</td></tr>
-      <tr><td>Запуск задачи</td><td>Airflow запускает <code>python -m a1_service.etl</code> в окружении проекта. База метаданных Airflow хранит run и задачи. Oracle хранит бизнес-результат.</td></tr>
-      <tr><td>Просмотр результата</td><td>FastAPI читает Oracle, а BFF передаёт отчёты в кабинет. Нативный Airflow показывает DAG, шаги и их журналы.</td></tr>
+      <tr><td>Extract</td><td>FastAPI принимает байты потоком, сохраняет файл в приватный каталог и вычисляет SHA-256. Статус регистрации отделён от статуса ETL. При прерывании полученный фрагмент можно подобрать из очереди.</td></tr>
+      <tr><td>Transform</td><td>Python проверяет заголовок, кодировку, типы, время, суммы, статусы и дубли. Идентичные строки партнёрского файла учитываются один раз. Разные валидные записи с одним <code>call_id</code> внутри одного файла отклоняются как конфликт. Воркер читает файлы блоками и передаёт ограниченные пакеты во временные таблицы Oracle. Проверка повторов охватывает файл целиком.</td></tr>
+      <tr><td>Load</td><td>Oracle переносит принятые строки и ошибки из временных таблиц, сохраняет историю и применяет изменения через <code>MERGE</code>. Транзакция охватывает один файл. Блокировка записи партнёра сериализует применение изменений для него.</td></tr>
+      <tr><td>Observe</td><td>Airflow хранит run и попытки задач. Структурированные события содержат технические идентификаторы, длительность, число обработанных и отклонённых строк, признаки сбоя и возраст очереди. Построчную детализацию оператор получает в карточке файла.</td></tr>
+      <tr><td>Serve</td><td>BFF управляет сессией и ролью. FastAPI проверяет привязку токена к партнёру. Список файлов, качество, история и текущая витрина доступны через браузер и API.</td></tr>
     </tbody>
   </table>
   <p class="after"><a href="#data">Следующая страница — таблицы ETL в Oracle</a> · <a href="#file-lifecycle">Жизненный цикл и хранение CSV</a></p>
-  <div class="folio">A1 ETL SQL · границы Linux и Oracle</div>
+  <div class="folio">A1 ETL SQL · ETL+OS Workflow</div>
 </section>
 
 <section class="sheet" id="data">
