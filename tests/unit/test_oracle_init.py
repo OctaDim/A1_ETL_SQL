@@ -8,6 +8,17 @@ import pytest
 from oracle import init
 
 
+@pytest.mark.parametrize(("current", "raise_quota"), [([], True), ([(512 * 1024**2,)], True),
+                                                       ([(16 * 1024**3,)], False), ([(-1,)], False)])
+def test_owner_service_quota_only_raises_the_existing_limit(monkeypatch, current, raise_quota):
+    monkeypatch.setattr(init, "query", lambda *args, **kwargs: current)
+    db = Database()
+    init.ensure_owner_quota(db, 1024)
+    assert [statement.strip() for statement, _ in db.commands] == (
+        ["ALTER USER ETL_TEST QUOTA 1024M ON DATA"] if raise_quota else []
+    )
+
+
 class Database:
     def __init__(self, *, fail=False):
         self.fail = fail
@@ -157,13 +168,26 @@ def test_initial_admin_password_can_be_pending_while_service_is_registered(tmp_p
         return connection
 
     monkeypatch.setattr(init, "docker", docker)
-    monkeypatch.setattr(init, "connection_params", lambda *args: SimpleNamespace(set=lambda **kwargs: None))
+    monkeypatch.setattr(init, "connection_params", lambda *args, **kwargs: SimpleNamespace(set=lambda **values: None))
     monkeypatch.setattr(init.oracledb, "connect", connect)
     monkeypatch.setattr(init.time, "sleep", lambda seconds: None)
     credentials = {"admin": "admin", "wallet": "wallet"}
     if prepared:
         with pytest.raises(RuntimeError, match="ORA-01017"):
-            init.wait_for_admin("container", tmp_path, "127.0.0.1", 1522, credentials, 60)
+            init.wait_for_admin("container", tmp_path, "127.0.0.1", 1522, credentials, 60, tmp_path / "wallet", managed=False)
     else:
-        connection, _ = init.wait_for_admin("container", tmp_path, "127.0.0.1", 1522, credentials, 60)
+        connection, _ = init.wait_for_admin("container", tmp_path, "127.0.0.1", 1522, credentials, 60, tmp_path / "wallet", managed=False)
         assert connection is admin
+
+
+
+def test_managed_oracle_exports_only_public_transport_files(tmp_path, monkeypatch):
+    exported = []
+
+    def docker(*args):
+        exported.append(args[1].rsplit("/", 1)[-1])
+        return CompletedProcess(args, 0, "")
+
+    monkeypatch.setattr(init, "docker", docker)
+    assert init.copy_transport_files("container", tmp_path, managed=True)
+    assert exported == ["tnsnames.ora", "adb_container.cert"]

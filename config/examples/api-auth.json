@@ -1,0 +1,12 @@
+[
+  {
+    "partner_id": "example-partner",
+    "token_sha256": "REPLACE_WITH_LOWERCASE_SHA256_OF_UPLOAD_TOKEN",
+    "permissions": ["upload"]
+  },
+  {
+    "partner_id": "example-partner",
+    "token_sha256": "REPLACE_WITH_LOWERCASE_SHA256_OF_READER_TOKEN",
+    "permissions": ["read"]
+  }
+]

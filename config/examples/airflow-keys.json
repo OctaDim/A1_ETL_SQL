@@ -1,0 +1,5 @@
+{
+  "airflow_api_secret": "<Airflow API signing key>",
+  "airflow_jwt_secret": "<Airflow JWT signing key>",
+  "airflow_fernet_key": "<Fernet key>"
+}
