@@ -117,7 +117,7 @@ pre{font:8.7pt/1.45 "DejaVu Sans Mono",Consolas,monospace;background:#142d35;col
     <a href="#runbook">Runbook<span>Сценарий и критерии пилота</span></a>
   </nav>
   <p class="small after">Снимки кабинета используют синтетические данные. Нативные Airflow, Swagger и ReDoc сняты на локальном демостенде. PDF можно читать без запуска проекта.</p>
-  <p class="small after">Служебные интерфейсы: <a href="#native-airflow">Airflow</a> · <a href="#native-dag">DAG</a> · <a href="#native-swagger">Swagger UI</a> · <a href="#native-redoc">ReDoc</a> · <a href="#etl-os">ETL+OS</a> · <a href="#file-lifecycle">Хранение CSV</a></p>
+  <p class="small after">Служебные интерфейсы: <a href="#native-airflow">Airflow</a> · <a href="#native-dag">DAG</a> · <a href="#native-swagger">Swagger UI</a> · <a href="#native-redoc">ReDoc</a> · <a href="#etl-os">ETL+Observe+Serve</a> · <a href="#file-lifecycle">Хранение CSV</a></p>
   <div class="folio">A1 ETL SQL · архитектура</div>
 </section>
 
@@ -125,8 +125,8 @@ pre{font:8.7pt/1.45 "DejaVu Sans Mono",Consolas,monospace;background:#142d35;col
 <section class="sheet" id="etl-os">
   <header class="heading"><p class="kicker">A1 ETL SQL</p><h2>АРХИТЕКТУРА</h2></header>
   <figure>
-    <div class="schema" role="img" aria-label="ETL+OS Workflow. FastAPI принимает файл, Python проверяет данные, Oracle записывает результат, Airflow показывает выполнение, BFF и FastAPI выдают отчёты.">
-      <h3>ETL+OS Workflow (Extract-Transform-Load-Observe-Serve)</h3>
+    <div class="schema" role="img" aria-label="ETL+Observe+Serve Workflow. FastAPI принимает файл, Python проверяет данные, Oracle записывает результат, Airflow показывает выполнение, BFF и FastAPI выдают отчёты.">
+      <h3>ETL+Observe+Serve Workflow (Extract-Transform-Load)</h3>
       <div class="flow after">
         <div><strong>Extract</strong><span>FastAPI · приём файла и SHA-256</span></div>
         <div><strong>Transform</strong><span>Python · валидация, дубли и пакеты</span></div>
@@ -148,7 +148,7 @@ pre{font:8.7pt/1.45 "DejaVu Sans Mono",Consolas,monospace;background:#142d35;col
     </tbody>
   </table>
   <p class="after"><a href="#data">Следующая страница — таблицы ETL в Oracle</a> · <a href="#file-lifecycle">Жизненный цикл и хранение CSV</a></p>
-  <div class="folio">A1 ETL SQL · ETL+OS Workflow</div>
+  <div class="folio">A1 ETL SQL · ETL+Observe+Serve Workflow</div>
 </section>
 
 <section class="sheet" id="data">
