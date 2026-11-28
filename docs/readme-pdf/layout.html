@@ -518,86 +518,6 @@ readme-1001,demo-501,2026-11-27T10:00:00,120,5.50,completed</pre>
   <div class="folio">A1 ETL SQL · проверка результата</div>
 </section>
 
-<section class="sheet" id="api-fastapi">
-  <header class="heading"><p class="kicker">Справочник API · FastAPI</p><h2>Диагностика, SQL и сводка</h2></header>
-  <figure>
-    <img data-image="api-basics" alt="Карта операций FastAPI для диагностики, SQL, CSV и технических страниц">
-    <figcaption>На схеме указаны прямые вызовы FastAPI. SQL-упражнения используют отдельный контур учебных данных Oracle.</figcaption>
-  </figure>
-  <table>
-    <thead><tr><th>Операция</th><th>Вход и результат</th></tr></thead>
-    <tbody>
-      <tr><td><code>GET /health</code> · <code>GET /health/api</code></td><td>Без параметров. Первое проверяет SQL, второе ответ HTTP-приложения.</td></tr>
-      <tr><td><code>GET /api/v1/partner/upload/health</code></td><td>Токен <code>upload</code>. Готовность записи в очередь и соединения с Oracle. Ответ <code>200</code> или <code>503</code>.</td></tr>
-      <tr><td><code>GET /api/v1/phones/best-installment</code></td><td>Без параметров. Модель, минимальный платёж и число цветов. При отсутствии результата возвращается <code>null</code>.</td></tr>
-      <tr><td><code>GET /api/v1/usage/files/daily</code></td><td><code>report_date</code> необязателен. По умолчанию предыдущий день в <code>Europe/Minsk</code>. Тестовая дата 2026-11-01.</td></tr>
-      <tr><td><code>GET /api/v1/tables/prefix-count</code></td><td>Без параметров. Число таблиц DS и REF, итог и сообщение PL/SQL.</td></tr>
-      <tr><td><code>POST /api/v1/calls/summary</code></td><td>Байты CSV. До 1 МиБ по умолчанию. Возвращает агрегаты по абонентам и качество валидации.</td></tr>
-    </tbody>
-  </table>
-  <p class="small after">OpenAPI доступна по <code>/openapi.json</code>, Swagger UI по <code>/docs</code>, ReDoc по <code>/redoc</code>. Swagger предоставляет вспомогательный <code>/docs/oauth2-redirect</code>. Технические страницы поддерживают GET и HEAD.</p>
-  <div class="folio">A1 ETL SQL · справочник FastAPI</div>
-</section>
-
-<section class="sheet" id="api-partner">
-  <header class="heading"><p class="kicker">Справочник API · партнёрские операции</p><h2>От приёма до витрины</h2></header>
-  <figure>
-    <img data-image="api-partner" alt="Все партнёрские маршруты FastAPI с входами и результатами">
-    <figcaption>У всех путей префикс <code>/api/v1/partner</code>. Загрузка требует разрешения <code>upload</code>, отчёты — <code>read</code>.</figcaption>
-  </figure>
-  <table class="dense">
-    <thead><tr><th>Операция</th><th>Основные входы</th></tr></thead>
-    <tbody>
-      <tr><td><code>POST /files</code></td><td>Байты файла. <code>Content-Length</code> и заголовки имени необязательны. <code>X-Filename-UTF8</code> имеет приоритет. Квитанция 201/202.</td></tr>
-      <tr><td><code>GET /files</code></td><td>Обязательный период, необязательные страница и <code>order</code>.</td></tr>
-      <tr><td><code>GET /files/{file_id}</code></td><td>Обязательный ID, необязательная страница попыток.</td></tr>
-      <tr><td><code>GET /file-reports</code></td><td>Обязательный период. Для детализации одной поставки укажите <code>file_id</code>.</td></tr>
-      <tr><td><code>GET /files/{file_id}/report</code></td><td>Обязательный ID, необязательные <code>attempt_id</code>, <code>limit</code>, <code>summary_offset</code>, <code>rejection_offset</code>.</td></tr>
-      <tr><td><code>GET /files/{file_id}/records</code></td><td>Обязательный ID, необязательные <code>attempt_id</code> и страница.</td></tr>
-      <tr><td><code>GET /files/{file_id}/history</code></td><td>Обязательный ID, необязательные <code>attempt_id</code>, <code>kind</code> и страница.</td></tr>
-      <tr><td><code>GET /calls</code> · <code>GET /mart</code></td><td>Период по <code>start_time</code>, необязательные <code>subscriber_id</code> и страница.</td></tr>
-      <tr><td><code>GET /history</code></td><td>Период по <code>edited</code>, необязательные <code>call_id</code> и страница.</td></tr>
-      <tr><td><code>GET /available-days</code></td><td>Период до 32 дней и обязательный <code>report</code>. Фильтры по срезу.</td></tr>
-    </tbody>
-  </table>
-  <p class="small after"><code>file_id</code> — 32 строчных hex-символа. <code>attempt_id</code> — целое от 1. Период — <code>from</code> и <code>to</code> в ISO-дате. Страница — <code>limit</code> 1–500 и <code>offset</code> от 0. Полные схемы ответов и примеры вызовов есть в README.</p>
-  <div class="folio">A1 ETL SQL · партнёрский контракт</div>
-</section>
-
-<section class="sheet" id="api-bff">
-  <header class="heading"><p class="kicker">Справочник API · веб-шлюз</p><h2>Сессия, операции и выгрузка</h2></header>
-  <figure>
-    <img data-image="api-bff" alt="Операции BFF для сессии, логина, лимитов, каталога, служебных переходов и выгрузки">
-    <figcaption>Маршруты начинаются с <code>/api/bff</code>. Шлюз управляет сессией, проверяет действие и обращается к FastAPI или Airflow с серверными полномочиями.</figcaption>
-  </figure>
-  <div class="columns">
-    <div class="box"><h3>Запрос к каталогу</h3><p><code>POST /app/{operation}</code> принимает параметры по OpenAPI. Для чтения у сотрудника дополнительно требуется <code>partnerId</code>. Для загрузки передаётся поток или multipart в его пределах.</p></div>
-    <div class="box"><h3>Выгрузка и почта</h3><p><code>POST /report-export</code> принимает действие, область отчёта и язык. Отправка письма выполняется отдельно по полученному подтверждению.</p></div>
-  </div>
-  <p class="small after">Модифицирующие запросы проверяют <code>Origin</code>. Маршрут <code>/upload-limits</code> возвращает действующие ограничения только пользователям с разрешением загрузки. Токены партнёров не выдаются браузеру.</p>
-  <div class="folio">A1 ETL SQL · веб-шлюз</div>
-</section>
-
-<section class="sheet" id="api-airflow">
-  <header class="heading"><p class="kicker">Справочник API · оркестрация</p><h2>Статусы запусков и управление Airflow</h2></header>
-  <figure>
-    <img data-image="api-airflow" alt="Все API операции Airflow для запусков, задач, попыток, логов, дней и расписания">
-    <figcaption>Маршруты <code>/api/bff/airflow</code> обслуживают DAG <code>partner_charges</code>. Для истории и запуска проверяются отдельные разрешения.</figcaption>
-  </figure>
-  <table>
-    <thead><tr><th>Действие</th><th>Что важно для вызова</th></tr></thead>
-    <tbody>
-      <tr><td>Список и дни с запусками</td><td>Фильтрация по времени начала с исключённым концом периода. В списке <code>limit</code> 1–100, <code>offset</code> от 0 до 1 000 000. Календарь требует период до 31 дня.</td></tr>
-      <tr><td>Ручной запуск</td><td><code>confirmationId</code> формата UUID v4. Повтор идентификатора того же пользователя соответствует прежнему run.</td></tr>
-      <tr><td>Run, задачи, попытки</td><td>В пути передаётся <code>runId</code>, а для попыток и логов ещё <code>taskId</code>. Право <code>airflow.trigger</code> даёт чтение созданного пользователем run.</td></tr>
-      <tr><td>Журнал</td><td><code>tryNumber</code> необязателен, по умолчанию 1. До 40 сообщений по выбранной попытке.</td></tr>
-      <tr><td>Расписание</td><td>GET показывает текущее время или 03:00. PATCH принимает <code>time</code> в формате <code>HH:MM</code> в зоне <code>Europe/Minsk</code>.</td></tr>
-    </tbody>
-  </table>
-  <p class="small after">Полное описание полей запросов, ответов и ошибок находится в <a href="https://github.com/OctaDim/A1_ETL_SQL">README репозитория</a>.</p>
-  <div class="folio">A1 ETL SQL · интерфейс управления Airflow</div>
-</section>
-
 <section class="sheet" id="native-airflow">
   <header class="heading"><p class="kicker">Служебные интерфейсы · Apache Airflow 3.1.8</p><h2>Airflow · Home</h2></header>
   <figure>
@@ -812,8 +732,88 @@ readme-1001,demo-501,2026-11-27T10:00:00,120,5.50,completed</pre>
     </tbody>
   </table>
   <p class="small after">Перепроверка <code>revalidate</code> читает сохранённый исходник. Если он уже удалён, потребуется повторно получить CSV от партнёра.</p>
-  <p class="after"><a href="#native-dag-cleanup">Карточка DAG очистки</a> · <a href="#native-swagger">Следующий раздел — Swagger UI</a></p>
+  <p class="after"><a href="#native-dag-cleanup">Карточка DAG очистки</a> · <a href="#api-fastapi">Следующий раздел — справочник API</a></p>
   <div class="folio">A1 ETL SQL · приём, хранение и автоматическая очистка</div>
+</section>
+
+<section class="sheet" id="api-fastapi">
+  <header class="heading"><p class="kicker">Справочник API · FastAPI</p><h2>Диагностика, SQL и сводка</h2></header>
+  <figure>
+    <img data-image="api-basics" alt="Карта операций FastAPI для диагностики, SQL, CSV и технических страниц">
+    <figcaption>На схеме указаны прямые вызовы FastAPI. SQL-упражнения используют отдельный контур учебных данных Oracle.</figcaption>
+  </figure>
+  <table>
+    <thead><tr><th>Операция</th><th>Вход и результат</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /health</code> · <code>GET /health/api</code></td><td>Без параметров. Первое проверяет SQL, второе ответ HTTP-приложения.</td></tr>
+      <tr><td><code>GET /api/v1/partner/upload/health</code></td><td>Токен <code>upload</code>. Готовность записи в очередь и соединения с Oracle. Ответ <code>200</code> или <code>503</code>.</td></tr>
+      <tr><td><code>GET /api/v1/phones/best-installment</code></td><td>Без параметров. Модель, минимальный платёж и число цветов. При отсутствии результата возвращается <code>null</code>.</td></tr>
+      <tr><td><code>GET /api/v1/usage/files/daily</code></td><td><code>report_date</code> необязателен. По умолчанию предыдущий день в <code>Europe/Minsk</code>. Тестовая дата 2026-11-01.</td></tr>
+      <tr><td><code>GET /api/v1/tables/prefix-count</code></td><td>Без параметров. Число таблиц DS и REF, итог и сообщение PL/SQL.</td></tr>
+      <tr><td><code>POST /api/v1/calls/summary</code></td><td>Байты CSV. До 1 МиБ по умолчанию. Возвращает агрегаты по абонентам и качество валидации.</td></tr>
+    </tbody>
+  </table>
+  <p class="small after">OpenAPI доступна по <code>/openapi.json</code>, Swagger UI по <code>/docs</code>, ReDoc по <code>/redoc</code>. Swagger предоставляет вспомогательный <code>/docs/oauth2-redirect</code>. Технические страницы поддерживают GET и HEAD.</p>
+  <div class="folio">A1 ETL SQL · справочник FastAPI</div>
+</section>
+
+<section class="sheet" id="api-partner">
+  <header class="heading"><p class="kicker">Справочник API · партнёрские операции</p><h2>От приёма до витрины</h2></header>
+  <figure>
+    <img data-image="api-partner" alt="Все партнёрские маршруты FastAPI с входами и результатами">
+    <figcaption>У всех путей префикс <code>/api/v1/partner</code>. Загрузка требует разрешения <code>upload</code>, отчёты — <code>read</code>.</figcaption>
+  </figure>
+  <table class="dense">
+    <thead><tr><th>Операция</th><th>Основные входы</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST /files</code></td><td>Байты файла. <code>Content-Length</code> и заголовки имени необязательны. <code>X-Filename-UTF8</code> имеет приоритет. Квитанция 201/202.</td></tr>
+      <tr><td><code>GET /files</code></td><td>Обязательный период, необязательные страница и <code>order</code>.</td></tr>
+      <tr><td><code>GET /files/{file_id}</code></td><td>Обязательный ID, необязательная страница попыток.</td></tr>
+      <tr><td><code>GET /file-reports</code></td><td>Обязательный период. Для детализации одной поставки укажите <code>file_id</code>.</td></tr>
+      <tr><td><code>GET /files/{file_id}/report</code></td><td>Обязательный ID, необязательные <code>attempt_id</code>, <code>limit</code>, <code>summary_offset</code>, <code>rejection_offset</code>.</td></tr>
+      <tr><td><code>GET /files/{file_id}/records</code></td><td>Обязательный ID, необязательные <code>attempt_id</code> и страница.</td></tr>
+      <tr><td><code>GET /files/{file_id}/history</code></td><td>Обязательный ID, необязательные <code>attempt_id</code>, <code>kind</code> и страница.</td></tr>
+      <tr><td><code>GET /calls</code> · <code>GET /mart</code></td><td>Период по <code>start_time</code>, необязательные <code>subscriber_id</code> и страница.</td></tr>
+      <tr><td><code>GET /history</code></td><td>Период по <code>edited</code>, необязательные <code>call_id</code> и страница.</td></tr>
+      <tr><td><code>GET /available-days</code></td><td>Период до 32 дней и обязательный <code>report</code>. Фильтры по срезу.</td></tr>
+    </tbody>
+  </table>
+  <p class="small after"><code>file_id</code> — 32 строчных hex-символа. <code>attempt_id</code> — целое от 1. Период — <code>from</code> и <code>to</code> в ISO-дате. Страница — <code>limit</code> 1–500 и <code>offset</code> от 0. Полные схемы ответов и примеры вызовов есть в README.</p>
+  <div class="folio">A1 ETL SQL · партнёрский контракт</div>
+</section>
+
+<section class="sheet" id="api-bff">
+  <header class="heading"><p class="kicker">Справочник API · веб-шлюз</p><h2>Сессия, операции и выгрузка</h2></header>
+  <figure>
+    <img data-image="api-bff" alt="Операции BFF для сессии, логина, лимитов, каталога, служебных переходов и выгрузки">
+    <figcaption>Маршруты начинаются с <code>/api/bff</code>. Шлюз управляет сессией, проверяет действие и обращается к FastAPI или Airflow с серверными полномочиями.</figcaption>
+  </figure>
+  <div class="columns">
+    <div class="box"><h3>Запрос к каталогу</h3><p><code>POST /app/{operation}</code> принимает параметры по OpenAPI. Для чтения у сотрудника дополнительно требуется <code>partnerId</code>. Для загрузки передаётся поток или multipart в его пределах.</p></div>
+    <div class="box"><h3>Выгрузка и почта</h3><p><code>POST /report-export</code> принимает действие, область отчёта и язык. Отправка письма выполняется отдельно по полученному подтверждению.</p></div>
+  </div>
+  <p class="small after">Модифицирующие запросы проверяют <code>Origin</code>. Маршрут <code>/upload-limits</code> возвращает действующие ограничения только пользователям с разрешением загрузки. Токены партнёров не выдаются браузеру.</p>
+  <div class="folio">A1 ETL SQL · веб-шлюз</div>
+</section>
+
+<section class="sheet" id="api-airflow">
+  <header class="heading"><p class="kicker">Справочник API · оркестрация</p><h2>Статусы запусков и управление Airflow</h2></header>
+  <figure>
+    <img data-image="api-airflow" alt="Все API операции Airflow для запусков, задач, попыток, логов, дней и расписания">
+    <figcaption>Маршруты <code>/api/bff/airflow</code> обслуживают DAG <code>partner_charges</code>. Для истории и запуска проверяются отдельные разрешения.</figcaption>
+  </figure>
+  <table>
+    <thead><tr><th>Действие</th><th>Что важно для вызова</th></tr></thead>
+    <tbody>
+      <tr><td>Список и дни с запусками</td><td>Фильтрация по времени начала с исключённым концом периода. В списке <code>limit</code> 1–100, <code>offset</code> от 0 до 1 000 000. Календарь требует период до 31 дня.</td></tr>
+      <tr><td>Ручной запуск</td><td><code>confirmationId</code> формата UUID v4. Повтор идентификатора того же пользователя соответствует прежнему run.</td></tr>
+      <tr><td>Run, задачи, попытки</td><td>В пути передаётся <code>runId</code>, а для попыток и логов ещё <code>taskId</code>. Право <code>airflow.trigger</code> даёт чтение созданного пользователем run.</td></tr>
+      <tr><td>Журнал</td><td><code>tryNumber</code> необязателен, по умолчанию 1. До 40 сообщений по выбранной попытке.</td></tr>
+      <tr><td>Расписание</td><td>GET показывает текущее время или 03:00. PATCH принимает <code>time</code> в формате <code>HH:MM</code> в зоне <code>Europe/Minsk</code>.</td></tr>
+    </tbody>
+  </table>
+  <p class="small after">Полное описание полей запросов, ответов и ошибок находится в <a href="https://github.com/OctaDim/A1_ETL_SQL">README репозитория</a>.</p>
+  <div class="folio">A1 ETL SQL · интерфейс управления Airflow</div>
 </section>
 
 <section class="sheet" id="native-swagger">
