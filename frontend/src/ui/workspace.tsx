@@ -39,6 +39,7 @@ export function Workspace() {
   const role = demoRole ? t(demoRole) : user?.login;
   const displayedLogin = user?.partnerId ? partnerLabel(user.partnerId, isDemo) : user?.login;
   const showDemoLogin = Boolean(session.value?.demoQuickSignIn) && user === null;
+  const showLoginForm = session.value?.user === null && !showDemoLogin;
   const reportPermission = can(user, "reports.read_all");
   const readAirflow = can(user, "airflow.read");
   const triggerAirflow = can(user, "airflow.trigger");
@@ -57,6 +58,13 @@ export function Workspace() {
   function openLogin(account?: DemoAccount) {
     setPrefill(account);
     setLoginOpen(true);
+  }
+
+  function completeLogin() {
+    setLoginOpen(false);
+    setPrefill(undefined);
+    setRevision((value) => value + 1);
+    setTab(null);
   }
 
   async function logout() {
@@ -89,7 +97,7 @@ export function Workspace() {
                 : user.partnerId && <small>{displayedLogin}</small>}
             </span>
             <button type="button" className="button top-button" onClick={() => void logout()} data-ui-hint={t("Завершает сессию и закрывает доступ к защищённым разделам.")}>{t("Выйти")}</button>
-          </> : <button type="button" className="button top-button" onClick={() => openLogin()} data-ui-hint={t("Открывает форму входа по логину и паролю.")}>{t("Войти")}</button>}
+          </> : !showLoginForm && <button type="button" className="button top-button" onClick={() => openLogin()} data-ui-hint={t("Открывает форму входа по логину и паролю.")}>{t("Войти")}</button>}
           <div className="language-switch" role="group" aria-label={t("Язык интерфейса")}>
             <button type="button" lang="en" aria-label="English" data-ui-hint={t("Переключает интерфейс на английский и запоминает выбор.")} aria-pressed={locale === "en"}
               onClick={() => setLocale("en")}>EN</button>
@@ -109,6 +117,10 @@ export function Workspace() {
       <ErrorNotice error={session.error} onRetry={() => setRevision((value) => value + 1)} />
       <ErrorNotice error={logoutError} />
       {session.loading && <Notice>{t("Проверяем сессию…")}</Notice>}
+      {showLoginForm && <section className="surface sign-in" aria-labelledby="sign-in-title">
+        <div className="surface-head"><h1 id="sign-in-title">{t("Вход в A1 ETL SQL")}</h1></div>
+        <LoginForm onSuccess={completeLogin} />
+      </section>}
       {tabs.map(({ id }) => {
         const visible = id === active;
         return <section key={id} id={"panel-" + id} role="tabpanel" aria-labelledby={"tab-" + id} tabIndex={0}
@@ -125,10 +137,10 @@ export function Workspace() {
       })}
     </main>
     <Modal open={loginOpen} title={t("Вход в A1 ETL SQL")} onClose={() => setLoginOpen(false)}>
-      <LoginForm key={prefill?.login ?? "login"} prefill={prefill} demo={showDemoLogin}
-        onDemo={() => { setLoginOpen(false); setTab("demo"); }}
+      <LoginForm key={prefill?.login ?? "login"} prefill={prefill}
+        onDemo={showDemoLogin ? () => { setLoginOpen(false); setTab("demo"); } : undefined}
         onCancel={() => setLoginOpen(false)}
-        onSuccess={() => { setLoginOpen(false); setPrefill(undefined); setRevision((value) => value + 1); setTab(null); }} />
+        onSuccess={completeLogin} />
     </Modal>
   </>;
 }
@@ -229,11 +241,10 @@ function EtlWorkspace({ reports, readAirflow, triggerAirflow, demo }: {
   </>;
 }
 
-function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
+function LoginForm({ prefill, onDemo, onCancel, onSuccess }: {
   prefill?: DemoAccount;
-  demo: boolean;
-  onDemo: () => void;
-  onCancel: () => void;
+  onDemo?: () => void;
+  onCancel?: () => void;
   onSuccess: () => void;
 }) {
   const { t } = useI18n();
@@ -253,14 +264,14 @@ function LoginForm({ prefill, demo, onDemo, onCancel, onSuccess }: {
     }
   }
   return <form onSubmit={(event) => void login(event)} className="dialog-form">
-    {demo ? <p className="hint">{t("Данные для входа есть в разделе")}{" "}
+    {onDemo ? <p className="hint">{t("Данные для входа есть в разделе")}{" "}
       <button type="button" className="text-button" onClick={onDemo} data-ui-hint={t("Открывает список демонстрационных учётных записей.")}>«{t(sections.demo.title)}»</button>.</p>
       : <p className="hint">{t("Логин и пароль выдаёт администратор установки.")}</p>}
     <label>{t("Логин")}<input name="login" data-ui-hint={t("Введите логин выданной вам учётной записи.")} autoComplete="username" defaultValue={prefill?.login} required /></label>
     <label>{t("Пароль")}<input name="password" data-ui-hint={t("Введите пароль вашей учётной записи. Введённые символы скрыты.")} type="password" autoComplete="current-password" defaultValue={prefill?.password} required /></label>
     <ErrorNotice error={error} />
     <div className="dialog-actions">
-      <button type="button" className="button secondary" onClick={onCancel} data-ui-hint={t("Закрывает форму. Сессия входа не создаётся.")}>{t("Отмена")}</button>
+      {onCancel && <button type="button" className="button secondary" onClick={onCancel} data-ui-hint={t("Закрывает форму. Сессия входа не создаётся.")}>{t("Отмена")}</button>}
       <button type="submit" className="button primary" disabled={loading} data-ui-hint={t("Проверяет логин и пароль и открывает доступные вашей роли разделы.")}>{loading ? t("Входим…") : t("Войти")}</button>
     </div>
   </form>;

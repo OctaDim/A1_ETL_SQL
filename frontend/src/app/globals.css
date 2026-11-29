@@ -164,6 +164,7 @@ code { font-size: .87em; overflow-wrap: anywhere; }
 .workspace-tabs button[aria-selected="true"] { color: var(--primary); background: var(--selection); border-block-end-color: var(--primary); }
 .workspace-tabs button:focus-visible, .workspace-links :is(a, button):focus-visible { outline-offset: -.2rem; }
 .workspace { padding-block: 2rem 4rem; }
+.sign-in { max-inline-size: 32rem; margin-inline: auto; }
 .tab-panel { min-width: 0; }
 .page-title { margin-block-end: 1.4rem; }
 .page-title p { margin-block-start: .5rem; color: var(--muted); }
