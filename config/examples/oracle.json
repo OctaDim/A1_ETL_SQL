@@ -1,0 +1,7 @@
+{
+  "admin": "<Oracle admin password>",
+  "wallet": "<Oracle wallet password>",
+  "owner": "<Oracle schema owner password>",
+  "client": "<Oracle API account password>",
+  "worker": "<Oracle ETL account password>"
+}

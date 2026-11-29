@@ -1,0 +1,9 @@
+{
+  "demoQuickSignIn": true,
+  "serviceLinks": {
+    "airflow": { "visible": true, "requireCredentials": false },
+    "dag": { "visible": true, "requireCredentials": false },
+    "swagger": { "visible": true, "requireCredentials": false },
+    "redoc": { "visible": true, "requireCredentials": false }
+  }
+}

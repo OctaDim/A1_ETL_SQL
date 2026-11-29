@@ -20,8 +20,29 @@ DEFAULT_STATE_DIR = ROOT / ".oracle-local" / "one-to-one"
 REPOSITORY = "container-registry.oracle.com/database/adb-free"
 IMAGE = f"{REPOSITORY}:latest"
 PIN_PATTERN = re.compile(rf"{re.escape(REPOSITORY)}@sha256:[0-9a-f]{{64}}")
-SECRET_NAMES = ("admin", "wallet", "owner", "client")
-GENERATED_PASSWORD = re.compile(r"Aa1[A-Za-z0-9]{21}")
+SECRET_NAMES = ("admin", "wallet", "owner", "client", "worker")
+PASSWORD_CHARS = re.compile(r"[A-Za-z0-9_.!#-]{8,30}")
+
+
+def valid_password(value, role):
+    if not isinstance(value, str) or not PASSWORD_CHARS.fullmatch(value):
+        return False
+    if role == "wallet":
+        return any(char.isalpha() for char in value) and any(not char.isalpha() for char in value)
+    username = {"admin": "admin", "owner": "etl_test", "client": "etl_api", "worker": "etl_worker"}[role]
+    return (len(value) >= 12 and any(char.isupper() for char in value)
+            and any(char.islower() for char in value) and any(char.isdigit() for char in value)
+            and username not in value.lower())
+
+
+def generate_password():
+    alphabet = string.ascii_letters + string.digits
+    return "Aa1" + "".join(secrets.choice(alphabet) for _ in range(21))
+
+
+def compose_project(state_dir):
+    prefix = hashlib.sha256(os.fsencode(state_dir)).hexdigest()[:12]
+    return f"a1-oracle19c-{prefix}"
 
 
 def docker(*args, **kwargs):
@@ -74,25 +95,46 @@ def prepare_image(state_dir):
     return image
 
 
-def read_or_create_credentials(state_dir):
-    path = state_dir / "credentials.json"
-    if path.exists():
-        if path.is_symlink() or path.stat().st_mode & 0o077:
-            raise RuntimeError("Локальный файл учётных данных Oracle должен иметь права 0600")
-        credentials = json.loads(path.read_text())
-    else:
-        alphabet = string.ascii_letters + string.digits
-        credentials = {
-            name: "Aa1" + "".join(secrets.choice(alphabet) for _ in range(21))
-            for name in SECRET_NAMES
-        }
-        write_private(path, json.dumps(credentials) + "\n")
-    if not isinstance(credentials, dict) or set(credentials) != set(SECRET_NAMES) or any(
-        not isinstance(value, str) or not GENERATED_PASSWORD.fullmatch(value)
-        for value in credentials.values()
-    ):
+def read_oracle_credentials(path, *, legacy=False):
+    if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+        raise RuntimeError(f"Файл паролей Oracle должен быть приватным (0600): {path}")
+    credentials = json.loads(path.read_text())
+    expected = set(SECRET_NAMES)
+    allowed = (expected, expected - {"worker"}) if legacy else (expected,)
+    if (not isinstance(credentials, dict) or set(credentials) not in allowed
+            or any(not valid_password(value, role) for role, value in credentials.items())):
         raise RuntimeError("Локальный файл учётных данных Oracle имеет неверный формат")
     return credentials
+
+
+def read_or_create_credentials(state_dir):
+    path = state_dir / "credentials.json"
+    credentials = read_oracle_credentials(path, legacy=True) if path.exists() else {}
+    if set(credentials) != set(SECRET_NAMES):
+        for name in SECRET_NAMES:
+            if name not in credentials:
+                credentials[name] = generate_password()
+        write_private(path, json.dumps(credentials) + "\n")
+    return credentials
+
+
+def managed_credentials(state, supplied):
+    marker = state / "managed-layout.json"
+    previous = None
+    if marker.exists():
+        layout = json.loads(marker.read_text())
+        if not isinstance(layout, dict) or not isinstance(layout.get("credentials_file"), str):
+            raise ValueError("Некорректный управляемый профиль Oracle")
+        previous = Path(layout["credentials_file"])
+    if supplied is None:
+        return previous
+    supplied = supplied.absolute()
+    read_oracle_credentials(supplied)
+    if previous is not None and previous != supplied:
+        raise RuntimeError("Расположение паролей Oracle отличается от сохранённого профиля")
+    if previous is None:
+        write_private(marker, json.dumps({"credentials_file": str(supplied)}) + "\n")
+    return supplied
 
 
 def check_docker():
@@ -121,7 +163,6 @@ def check_docker():
 
 
 def start_container(state_dir, image, bind_ip, port, credentials):
-    prefix = hashlib.sha256(os.fsencode(state_dir)).hexdigest()[:12]
     environment = {
         **os.environ,
         "A1_ORACLE_IMAGE": image,
@@ -131,7 +172,7 @@ def start_container(state_dir, image, bind_ip, port, credentials):
         "A1_ORACLE_WALLET_PASSWORD": credentials["wallet"],
     }
     compose = (
-        "compose", "--project-name", f"a1-oracle19c-{prefix}",
+        "compose", "--project-name", compose_project(state_dir),
         "--file", str(ROOT / "oracle" / "compose.yaml"),
     )
     existing = checked(docker(*compose, "ps", "-aq", "oracle", env=environment),
@@ -163,6 +204,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=os.environ.get("ORACLE_TIMEOUT", "900"))
     parser.add_argument("--state-dir", type=Path,
                         default=os.environ.get("ORACLE_STATE_DIR", DEFAULT_STATE_DIR))
+    parser.add_argument("--credentials-file", type=Path)
     args = parser.parse_args()
     try:
         address = ipaddress.IPv4Address(args.bind_ip)
@@ -180,13 +222,16 @@ def main():
                 fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise RuntimeError("Подготовка этого Oracle-стенда уже выполняется") from error
-            credentials = read_or_create_credentials(state)
+            credentials_file = managed_credentials(state, args.credentials_file)
+            credentials = (read_oracle_credentials(credentials_file) if credentials_file
+                           else read_or_create_credentials(state))
             image = prepare_image(state)
             container = start_container(state, image, str(address), args.port, credentials)
 
             from oracle.init import initialize
 
-            initialize(container, state, str(address), args.port, credentials, args.timeout)
+            initialize(container, state, str(address), args.port, credentials, args.timeout,
+                       credentials_file=credentials_file)
         print(f"Образ Oracle: {image}")
         return 0
     except (OSError, ValueError, RuntimeError) as error:

@@ -1,0 +1,4 @@
+SELECT COUNT(*)
+FROM user_objects
+WHERE object_name IN ('COUNT_PREFIXED_TABLES', 'REGISTER_PARTNER_FILE')
+  AND object_type = 'PROCEDURE' AND status = 'VALID'
