@@ -1,0 +1,41 @@
+{
+  "users": [
+    {
+      "login": "partner-user",
+      "passwordHash": "<scrypt hash>",
+      "partnerId": "supplier",
+      "email": "reports@example.invalid",
+      "permissions": ["partner.read", "partner.upload"]
+    },
+    {
+      "login": "operator-reader",
+      "passwordHash": "<scrypt hash>",
+      "permissions": ["reports.read_all", "airflow.read"]
+    },
+    {
+      "login": "operator-runner",
+      "passwordHash": "<scrypt hash>",
+      "permissions": ["airflow.trigger"]
+    }
+  ],
+  "partners": {
+    "supplier": {
+      "readToken": "<server-only API read token bound to supplier>",
+      "uploadToken": "<server-only API upload token bound to supplier>"
+    }
+  },
+  "smtp": null,
+  "access": {
+    "demoQuickSignIn": true,
+    "serviceLinks": {
+      "airflow": { "visible": true, "requireCredentials": false },
+      "dag": { "visible": true, "requireCredentials": false },
+      "swagger": { "visible": true, "requireCredentials": false },
+      "redoc": { "visible": true, "requireCredentials": false }
+    }
+  },
+  "airflow": {
+    "read": { "username": "<Airflow service account for reads>", "password": "<private value>" },
+    "trigger": { "username": "<distinct Airflow service account for launches>", "password": "<private value>" }
+  }
+}
